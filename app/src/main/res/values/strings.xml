@@ -1,0 +1,92 @@
+<resources>
+    <string name="app_name">Since</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_history">History</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Home -->
+    <string name="search">Search</string>
+    <string name="close_search">Close search</string>
+    <string name="search_activities">Search activities</string>
+    <string name="add_activity">Add activity</string>
+    <string name="welcome_title">What do you want\nto remember?</string>
+    <string name="welcome_suggestions">Start with a quiet suggestion</string>
+    <string name="filter_all">All</string>
+    <string name="filter_due">Due</string>
+    <string name="filter_pinned">Pinned</string>
+    <string name="no_matches">No matches</string>
+    <string name="no_matches_body">Nothing matches your current search or filter.</string>
+    <string name="clear_filters">Clear filters</string>
+    <string name="group_overdue">Overdue</string>
+    <string name="group_today">Today</string>
+    <string name="group_upcoming">Upcoming</string>
+    <string name="group_tracking">Tracking</string>
+    <string name="group_none">No entries</string>
+    <string name="pinned">Pinned</string>
+    <string name="log_now_desc">Log %1$s now</string>
+    <string name="view_activity_desc">View %1$s</string>
+    <string name="logged_feedback">%1$s logged</string>
+    <string name="left_filter_feedback">%1$s logged · moved out of %2$s</string>
+    <string name="undo">Undo</string>
+    <string name="retry">Retry</string>
+    <string name="cancel">Cancel</string>
+    <string name="db_error_title">Can’t open history</string>
+    <string name="db_error_body">Your saved data hasn’t been changed. Try opening again.</string>
+
+    <!-- Elapsed & Status -->
+    <string name="never_logged">Never logged</string>
+    <string name="just_now">Just now</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="check_device_time">Check device time</string>
+    <string name="starts_after_first">Starts after your first log</string>
+    <string name="due_today">Due today</string>
+    <string name="due_tomorrow">Due tomorrow</string>
+    <string name="due_on">Due %1$s</string>
+    <string name="snoozed_until">Snoozed until %1$s</string>
+    <string name="alerts_paused">Alerts paused · Review to enable</string>
+
+    <plurals name="minutes_ago">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="overdue_by_days">
+        <item quantity="one">Overdue by %d day</item>
+        <item quantity="other">Overdue by %d days</item>
+    </plurals>
+    <plurals name="entries_count">
+        <item quantity="one">%d entry</item>
+        <item quantity="other">%d entries</item>
+    </plurals>
+
+    <!-- Suggestions -->
+    <string name="suggestion_haircut">Haircut</string>
+    <string name="suggestion_bedsheets">Change bedsheets</string>
+    <string name="suggestion_plants">Water plants</string>
+    <string name="suggestion_bike">Bike service</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_name">Activity reminders</string>
+    <string name="notif_hidden_title">An activity is due</string>
+    <string name="notif_due_text">Due now</string>
+    <string name="notif_logged_text">Logged</string>
+    <string name="notif_group_summary">%1$d activities due</string>
+    <string name="notif_action_done">Done</string>
+    <string name="notif_action_snooze">Snooze 1 hour</string>
+    <string name="notif_action_open">Open</string>
+
+    <!-- Settings -->
+    <string name="settings_data_note">Your history stays on this device. Export a copy before uninstalling.</string>
+    <string name="settings_timezone_note">A trip across midnight can change the due date.</string>
+    <string name="settings_delivery_note">Android may deliver reminders later.</string>
+    <string name="settings_export_warning">This JSON file is human-readable. If you save it to cloud storage, that service may sync it.</string>
+</resources>
