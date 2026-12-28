@@ -287,4 +287,77 @@ class SinceDomainTest {
         val freshDelay = nextClockTickDelayMs(listOf(freshRow), clock, utc)
         assertTrue("Expected ~50s delay, got $freshDelay", freshDelay in 49_000L..51_000L)
     }
+
+    @Test
+    fun testHomeGroupsUnicodeNormalizedSearch() {
+        val today = LocalDate.of(2026, 3, 10)
+        val cafe = Row(Tracker(id = "1", name = "Café beans"), null, 0)
+        val haircut = Row(Tracker(id = "2", name = "Haircut"), null, 0)
+
+        // Decomposed NFD accent matches composed NFC name
+        val nfdGroups = homeGroups(listOf(cafe, haircut), today, filter = 0, query = "cafe\u0301", zone = utc)
+        assertEquals(listOf("1"), nfdGroups[4]?.map { it.a.id })
+
+        // Full-width ASCII query matches standard ASCII via NFKC
+        val fwGroups = homeGroups(listOf(cafe, haircut), today, filter = 0, query = "Ｈａｉｒｃｕｔ", zone = utc)
+        assertEquals(listOf("2"), fwGroups[4]?.map { it.a.id })
+    }
+
+    @Test
+    fun testBackupRejectsNullLiteralsAndWrongTypes() {
+        val cases = listOf(
+            """{"formatVersion":"1","activities":[],"completions":[]}""",
+            """{"formatVersion":1.5,"activities":[],"completions":[]}""",
+            """{"formatVersion":1,"activities":[{"id":null,"displayName":"A","createdAt":1000}],"completions":[]}""",
+            """{"formatVersion":1,"activities":[{"id":"a1","displayName":null,"createdAt":1000}],"completions":[]}""",
+            """{"formatVersion":1,"activities":[{"id":"a1","displayName":"A","createdAt":1000.5}],"completions":[]}""",
+            """{"formatVersion":1,"activities":[{"id":"a1","displayName":"A","createdAt":1000,"pinned":"true"}],"completions":[]}""",
+            """{"formatVersion":1,"activities":[{"id":"a1","displayName":"A","createdAt":1000,"intervalValue":"7","intervalUnit":"days"}],"completions":[]}""",
+            """{"formatVersion":1,"activities":[{"id":"a1","displayName":"A","createdAt":1000}],"completions":[{"id":"e1","activityId":"a1","occurredAt":1000,"createdAt":-1}]}""",
+            """{"formatVersion":1,"activities":[{"id":"a1","displayName":"A","createdAt":1000}],"completions":[{"id":"e1","activityId":"a1","occurredAt":1000,"updatedAt":-5}]}""",
+            """{"formatVersion":1,"activities":[{"id":"a1","displayName":"A","createdAt":1000}],"completions":[{"id":"e1","activityId":"a1","occurredAt":1000,"source":"${"x".repeat(41)}"}]}"""
+        )
+        for (payload in cases) {
+            try {
+                decodeAndValidateBackup(payload)
+                fail("Expected IllegalArgumentException for payload: $payload")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
+        }
+    }
+
+    @Test
+    fun testBackupBoundariesAndDuplicates() {
+        val valid = """
+            {
+              "formatVersion": 1,
+              "exportedAt": 5000,
+              "activities": [
+                {"id":"a1","displayName":"${"n".repeat(80)}","createdAt":1000},
+                {"id":"a2","displayName":"${"n".repeat(80)}","createdAt":1000}
+              ],
+              "completions": [
+                {"id":"e1","activityId":"a1","occurredAt":2000,"note":"${"c".repeat(1000)}"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = decodeAndValidateBackup(valid, 6000)
+        assertEquals(2, parsed.activities.size)
+        assertEquals(1000, characters(parsed.entries[0].note))
+
+        val tooLongName = """{"formatVersion":1,"activities":[{"id":"a1","displayName":"${"n".repeat(81)}","createdAt":1000}],"completions":[]}"""
+        val tooLongNote = """{"formatVersion":1,"activities":[{"id":"a1","displayName":"Ok","createdAt":1000}],"completions":[{"id":"e1","activityId":"a1","occurredAt":2000,"note":"${"c".repeat(1001)}"}]}"""
+        val dupActivity = """{"formatVersion":1,"activities":[{"id":"a1","displayName":"A","createdAt":1000},{"id":"a1","displayName":"B","createdAt":1000}],"completions":[]}"""
+        val dupTimestamp = """{"formatVersion":1,"activities":[{"id":"a1","displayName":"A","createdAt":1000}],"completions":[{"id":"e1","activityId":"a1","occurredAt":2000},{"id":"e2","activityId":"a1","occurredAt":2000}]}"""
+
+        for (bad in listOf(tooLongName, tooLongNote, dupActivity, dupTimestamp)) {
+            try {
+                decodeAndValidateBackup(bad)
+                fail("Expected IllegalArgumentException for boundary payload")
+            } catch (_: IllegalArgumentException) {
+                // expected
+            }
+        }
+    }
 }

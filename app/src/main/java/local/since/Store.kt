@@ -229,14 +229,24 @@ class Store(val ctx: Context) : SQLiteOpenHelper(ctx, "since.db", null, SCHEMA_V
 
     fun history(id: String = "", start: LocalDate? = null, end: LocalDate? = null, limit: Int = 50): List<Entry> {
         val zone = ZoneId.systemDefault()
+        val safeLimit = limit.coerceAtLeast(1)
         val from = start?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE
-        val until = end?.plusDays(1)?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MAX_VALUE
-        val where = if (id == "") "" else "AND owner=?"
-        val args = if (id == "") null else arrayOf(id)
-        return readableDatabase.rawQuery(
-            "SELECT id,owner,at,note,zone,offset,rev,createdAt,updatedAt,source FROM entries WHERE at >= $from AND at < $until $where ORDER BY at DESC, id LIMIT $limit",
-            args
-        ).use {
+        val until = when {
+            end == null -> Long.MAX_VALUE
+            end == LocalDate.MAX -> Long.MAX_VALUE
+            else -> end.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        }
+        val sql = if (id == "") {
+            "SELECT id,owner,at,note,zone,offset,rev,createdAt,updatedAt,source FROM entries WHERE at >= ? AND at < ? ORDER BY at DESC, id LIMIT ?"
+        } else {
+            "SELECT id,owner,at,note,zone,offset,rev,createdAt,updatedAt,source FROM entries WHERE at >= ? AND at < ? AND owner=? ORDER BY at DESC, id LIMIT ?"
+        }
+        val args = if (id == "") {
+            arrayOf(from.toString(), until.toString(), safeLimit.toString())
+        } else {
+            arrayOf(from.toString(), until.toString(), id, safeLimit.toString())
+        }
+        return readableDatabase.rawQuery(sql, args).use {
             buildList { while (it.moveToNext()) add(it.entry()) }
         }
     }
@@ -251,8 +261,15 @@ class Store(val ctx: Context) : SQLiteOpenHelper(ctx, "since.db", null, SCHEMA_V
 
     fun save(a: Tracker, create: Boolean, firstLog: Long?) = write {
         val ts = now()
+        val trimmedName = a.name.trim()
+        require(characters(trimmedName) in 1..80) { "Activity name must be 1–80 characters." }
+        if (a.every != 0) {
+            val max = limits[a.unit] ?: error("Unknown interval unit: ${a.unit}")
+            require(a.every in 1..max) { "Interval must be between 1 and $max." }
+        }
         if (create) {
             val cleaned = a.copy(
+                name = trimmedName,
                 created = ts,
                 updated = ts,
                 archivedAt = if (a.archived) ts else null,
@@ -275,6 +292,7 @@ class Store(val ctx: Context) : SQLiteOpenHelper(ctx, "since.db", null, SCHEMA_V
                 else -> old.archivedAt
             }
             val next = a.copy(
+                name = trimmedName,
                 updated = ts,
                 archivedAt = archivedAtVal,
                 first = if (clearedRepeat) null else a.first,
@@ -315,6 +333,7 @@ class Store(val ctx: Context) : SQLiteOpenHelper(ctx, "since.db", null, SCHEMA_V
         val e = manual?.copy(createdAt = ts, updatedAt = ts, source = source)
             ?: Entry(owner = a.id, at = ts, createdAt = ts, updatedAt = ts, source = source)
         require(e.at <= ts && e.owner == a.id) { "Choose a time in the past." }
+        require(characters(e.note) <= 1000) { "Keep note under 1,000 characters." }
         insertEntry(e)
         val next = current.copy(
             updated = ts,
@@ -342,7 +361,13 @@ class Store(val ctx: Context) : SQLiteOpenHelper(ctx, "since.db", null, SCHEMA_V
                 throw EntryChangedException(entryId)
             }
             val applicable = a.every == old.every && a.unit == old.unit && a.first == old.first && a.notifyMe == old.notifyMe
-            val next = a.copy(updated = now(), rev = a.rev + 1, token = uuid())
+            val next = a.copy(
+                updated = now(),
+                rev = a.rev + 1,
+                token = uuid(),
+                quick = old.quick,
+                boot = old.boot
+            )
             updateTracker(
                 when {
                     !wasLatest -> next
@@ -363,6 +388,7 @@ class Store(val ctx: Context) : SQLiteOpenHelper(ctx, "since.db", null, SCHEMA_V
         require(delete("entries", "id=? AND owner=? AND rev=?", arrayOf(e.id, a.id, e.rev.toString())) == 1) { stale }
         if (!remove) {
             require(e.at <= ts) { "Choose a time in the past." }
+            require(characters(e.note) <= 1000) { "Keep note under 1,000 characters." }
             insertEntry(e.copy(rev = e.rev + 1, updatedAt = ts))
         }
         val next = current.copy(updated = ts, rev = current.rev + 1, token = uuid())

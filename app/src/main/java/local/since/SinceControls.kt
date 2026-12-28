@@ -74,7 +74,10 @@ fun SinceToast(
         if (animEnabled) {
             progress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(durationMillis = feedback.duration.toInt(), easing = LinearEasing)
+                animationSpec = tween(
+                    durationMillis = feedback.duration.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+                    easing = LinearEasing
+                )
             )
         }
     }

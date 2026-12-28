@@ -238,6 +238,10 @@ fun SettingsScreen(
                 OtaStatus.CHECKING -> "Checking GitHub Releases…"
                 OtaStatus.UPDATE_AVAILABLE -> "v${otaState.release?.version} available"
                 OtaStatus.DOWNLOADING -> "Downloading (${otaState.progress.percent}%)"
+                OtaStatus.VERIFYING -> "Verifying integrity…"
+                OtaStatus.PERMISSION_REQUIRED -> "Install permission needed"
+                OtaStatus.READY_TO_INSTALL -> "Ready to install"
+                OtaStatus.ERROR -> "Last update check failed · Tap to retry"
                 OtaStatus.UP_TO_DATE -> "Up to date · v${BuildConfig.VERSION_NAME}"
                 else -> if (otaState.lastCheckedAt > 0L) {
                     "Current v${BuildConfig.VERSION_NAME} · Checked ${stamp(otaState.lastCheckedAt)}"
@@ -249,7 +253,11 @@ fun SettingsScreen(
                 title = "Check for updates",
                 subtitle = updateSubtitle,
                 icon = Icons.Outlined.SystemUpdate,
-                statusColor = if (otaState.status == OtaStatus.UPDATE_AVAILABLE) colors.primary else null,
+                statusColor = when (otaState.status) {
+                    OtaStatus.UPDATE_AVAILABLE, OtaStatus.READY_TO_INSTALL -> colors.primary
+                    OtaStatus.PERMISSION_REQUIRED, OtaStatus.ERROR -> colors.error
+                    else -> null
+                },
                 onClick = { ota.checkForUpdates(manual = true) }
             )
             Hairline(horizontalPadding = false)
@@ -346,8 +354,8 @@ fun SettingsScreen(
                     commit(
                         "",
                         {
-                            store.cancelAllAlerts()
                             store.replaceAll(chosen)
+                            store.cancelAllAlerts()
                         },
                         {
                             notify(
@@ -380,8 +388,8 @@ fun SettingsScreen(
             commit(
                 "",
                 {
-                    store.cancelAllAlerts()
                     store.eraseAll()
+                    store.cancelAllAlerts()
                 },
                 {
                     hideNames = false

@@ -116,4 +116,55 @@ class OtaUpdaterTest {
         assertEquals("12s left", formatEta(12))
         assertEquals("1m 5s left", formatEta(65))
     }
+
+    @Test
+    fun testUrlAllowlistBlocksUserInfoAndCustomPorts() {
+        assertTrue(isAllowedGithubHttpsUrl("https://github.com:443/santjsx/since/releases/download/v1.1.0/app.apk"))
+        assertFalse(isAllowedGithubHttpsUrl("https://github.com:8443/santjsx/since/releases/download/v1.1.0/app.apk"))
+        assertFalse(isAllowedGithubHttpsUrl("https://user:pass@github.com/santjsx/since/releases/download/v1.1.0/app.apk"))
+        assertFalse(isAllowedGithubHttpsUrl("https://github.com@evil.example/app.apk"))
+    }
+
+    @Test
+    fun testSafeAssetFileNameBlocksTraversalAndControlChars() {
+        assertTrue(isSafeAssetFileName("Since-1.0.3-arm64-v8a.apk"))
+        assertTrue(isSafeAssetFileName("checksums.txt"))
+        assertFalse(isSafeAssetFileName(""))
+        assertFalse(isSafeAssetFileName(".."))
+        assertFalse(isSafeAssetFileName("../evil.apk"))
+        assertFalse(isSafeAssetFileName("sub/app.apk"))
+        assertFalse(isSafeAssetFileName("sub\\app.apk"))
+        assertFalse(isSafeAssetFileName("app\u0000.apk"))
+        assertFalse(isSafeAssetFileName("app\n.apk"))
+        assertFalse(isSafeAssetFileName("a".repeat(181) + ".apk"))
+    }
+
+    @Test
+    fun testReleaseJsonParserRejectsTraversalAndNegativeSizeAssets() {
+        val malicious = JSONObject().apply {
+            put("draft", false)
+            put("prerelease", false)
+            put("tag_name", "v1.2.0")
+            put("assets", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("name", "../Since-1.2.0.apk")
+                    put("browser_download_url", "https://github.com/santjsx/since/releases/download/v1.2.0/Since-1.2.0.apk")
+                    put("size", 1_000L)
+                })
+                put(JSONObject().apply {
+                    put("name", "Since-1.2.0-neg.apk")
+                    put("browser_download_url", "https://github.com/santjsx/since/releases/download/v1.2.0/Since-1.2.0-neg.apk")
+                    put("size", -10L)
+                })
+            })
+        }
+        assertNull(parseReleaseJson(malicious, SemVer(1, 0, 0), arrayOf("arm64-v8a")))
+    }
+
+    @Test
+    fun testSemVerBuildMetadataNumericOrderAndOverflow() {
+        assertEquals(SemVer(1, 2, 3), SemVer.parse("1.2.3+build.45"))
+        assertTrue(SemVer.parse("1.0.0-1")!! < SemVer.parse("1.0.0-alpha")!!)
+        assertNull(SemVer.parse("99999999999999999.0.0"))
+    }
 }

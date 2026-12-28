@@ -226,7 +226,7 @@ fun OtaUpdateSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (release != null) {
+                        if (release != null && state.status != OtaStatus.UP_TO_DATE && state.status != OtaStatus.CHECKING) {
                             Text(
                                 text = "v${BuildConfig.VERSION_NAME} → v${release.version} · ${formatBytes(release.apkAsset.size)}",
                                 style = SinceCodeStyle,
@@ -288,6 +288,12 @@ fun OtaUpdateSheet(
                             OtaStatus.UPDATE_AVAILABLE, OtaStatus.READY_TO_INSTALL -> {
                                 if (release != null && release.body.isNotBlank()) {
                                     val cleanedNotes = remember(release.body) { cleanReleaseMarkdown(release.body) }
+                                    val notesScroll = rememberScrollState()
+                                    val scrimAlpha by animateFloatAsState(
+                                        targetValue = if (notesScroll.canScrollForward) 1f else 0f,
+                                        animationSpec = tween(if (animEnabled) SinceMotion.FEEDBACK_MS else 0),
+                                        label = "notesScrim"
+                                    )
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -298,7 +304,7 @@ fun OtaUpdateSheet(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .verticalScroll(rememberScrollState())
+                                                .verticalScroll(notesScroll)
                                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
@@ -317,12 +323,13 @@ fun OtaUpdateSheet(
                                                 color = muted
                                             )
                                         }
-                                        // Multi-stop eased bottom fade scrim
+                                        // Multi-stop eased bottom fade scrim (shown only when more notes scroll below)
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
                                                 .height(24.dp)
+                                                .graphicsLayer { alpha = scrimAlpha }
                                                 .background(
                                                     Brush.verticalGradient(
                                                         0.0f to extraColors.elevated.copy(alpha = 0f),

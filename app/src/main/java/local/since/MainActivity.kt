@@ -168,6 +168,7 @@ fun SinceApp(host: MainActivity) {
 
         LaunchedEffect(target) {
             if (target.isNotEmpty()) {
+                tab = 0
                 detail = target
                 page = ""
                 host.destination = ""
@@ -300,7 +301,7 @@ fun SinceApp(host: MainActivity) {
                 "${a.name} logged"
             }
             commit("", { store.log(a, req, e, ttl) }) {
-                if (page == "earlier") page = ""
+                if (page == "earlier" && selected == a.id) page = ""
                 view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 feedback = Feedback(msg, "Undo", ttl) {
                     commit("Log undone", { store.undo(req) }, {})

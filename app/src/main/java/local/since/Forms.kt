@@ -295,7 +295,7 @@ fun ActivityForm(
         name = name.trim(),
         every = n,
         unit = unit,
-        first = if (repeat) first.date() else null,
+        first = if (repeat && (row != null || mode == 0)) first.date() else null,
         notifyMe = repeat && notify,
         alertsPaused = false,
         time = prefTime
@@ -505,7 +505,9 @@ fun EntryForm(
     var data by remember { mutableStateOf<Triple<Tracker, Entry?, List<Entry>>?>(null) }
     var failed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(id) {
+    LaunchedEffect(id, editing) {
+        failed = false
+        data = null
         try {
             data = withContext(Dispatchers.IO) {
                 val db = store.readableDatabase
@@ -535,16 +537,16 @@ fun EntryForm(
     val (a, e, latest) = loaded
 
     val initial = e?.at ?: now()
-    var original by rememberSaveable(id) { mutableLongStateOf(initial) }
-    var revision by rememberSaveable(id) { mutableLongStateOf(a.rev) }
-    var day by rememberSaveable(id) { mutableStateOf(initial.day().toString()) }
-    var time by rememberSaveable(id) { mutableStateOf(initial.minute()) }
-    var note by rememberSaveable(id) { mutableStateOf(e?.note.orEmpty()) }
-    var changed by rememberSaveable(id) { mutableStateOf(false) }
+    var original by rememberSaveable(id, editing) { mutableLongStateOf(initial) }
+    var revision by rememberSaveable(id, editing) { mutableLongStateOf(a.rev) }
+    var day by rememberSaveable(id, editing) { mutableStateOf(initial.day().toString()) }
+    var time by rememberSaveable(id, editing) { mutableStateOf(initial.minute()) }
+    var note by rememberSaveable(id, editing) { mutableStateOf(e?.note.orEmpty()) }
+    var changed by rememberSaveable(id, editing) { mutableStateOf(false) }
     var deleteConfirm by remember { mutableStateOf(false) }
     var collidingEntry by remember { mutableStateOf<Entry?>(null) }
-    var bodyVisible by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id) { bodyVisible = true }
+    var bodyVisible by remember(id, editing) { mutableStateOf(false) }
+    LaunchedEffect(id, editing) { bodyVisible = true }
     val bodyAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (bodyVisible) 1f else 0f,
         animationSpec = androidx.compose.animation.core.tween(if (LocalAnimationsEnabled.current) SinceMotion.FEEDBACK_MS else 0, easing = SinceMotion.EaseOut),

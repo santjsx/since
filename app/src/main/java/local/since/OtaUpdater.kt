@@ -140,8 +140,17 @@ fun isAllowedGithubHttpsUrl(rawUrl: String): Boolean {
     return runCatching {
         val url = URL(rawUrl)
         url.protocol.equals("https", ignoreCase = true) &&
+            url.userInfo == null &&
+            (url.port == -1 || url.port == 443) &&
             url.host.lowercase(Locale.ROOT) in OtaConfig.ALLOWED_HOSTS
     }.getOrDefault(false)
+}
+
+fun isSafeAssetFileName(name: String): Boolean {
+    if (name.isBlank() || name.length > 180) return false
+    if (name == "." || name == ".." || name.contains("..")) return false
+    if (name.contains('/') || name.contains('\\') || name.contains('\u0000')) return false
+    return name.none { it.code < 0x20 || it.code == 0x7F }
 }
 
 fun selectBestApkAsset(assets: List<ReleaseAsset>, supportedAbis: Array<String>): ReleaseAsset? {
@@ -220,7 +229,7 @@ fun parseReleaseJson(
             val name = obj.optString("name", "")
             val url = obj.optString("browser_download_url", "")
             val size = obj.optLong("size", 0L)
-            if (name.isNotEmpty() && isAllowedGithubHttpsUrl(url)) {
+            if (isSafeAssetFileName(name) && size >= 0L && isAllowedGithubHttpsUrl(url)) {
                 add(ReleaseAsset(name, url, size))
             }
         }
@@ -273,7 +282,11 @@ class OtaUpdater private constructor(private val appContext: Context) {
     val state: StateFlow<OtaState> = _state.asStateFlow()
 
     private var activeJob: Job? = null
+    @Volatile
     private var activeConnection: HttpURLConnection? = null
+    private val activeOpId = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile
+    private var checkingIsManual = false
     private var awaitingPermissionInstall = false
 
     val updatesDir: File
@@ -314,7 +327,10 @@ class OtaUpdater private constructor(private val appContext: Context) {
             currentStatus == OtaStatus.DOWNLOADING ||
             currentStatus == OtaStatus.VERIFYING
         ) {
-            if (manual) _state.value = _state.value.copy(sheetVisible = true)
+            if (manual) {
+                if (currentStatus == OtaStatus.CHECKING) checkingIsManual = true
+                _state.value = _state.value.copy(sheetVisible = true, manualCheck = true)
+            }
             return
         }
 
@@ -335,6 +351,8 @@ class OtaUpdater private constructor(private val appContext: Context) {
         }
 
         activeJob?.cancel()
+        val opId = activeOpId.incrementAndGet()
+        checkingIsManual = manual
         activeJob = scope.launch {
             _state.value = _state.value.copy(
                 status = OtaStatus.CHECKING,
@@ -344,6 +362,7 @@ class OtaUpdater private constructor(private val appContext: Context) {
                 canRetryDownload = false
             )
 
+            var localConn: HttpURLConnection? = null
             try {
                 val includeBeta = includePrerelease
                 val endpoint = if (includeBeta) {
@@ -355,36 +374,48 @@ class OtaUpdater private constructor(private val appContext: Context) {
                 val etagKey = if (includeBeta) KEY_ETAG_BETA else KEY_ETAG_STABLE
                 val cachedEtag = prefs.getString(etagKey, null)
                 val conn = openSafeConnection(endpoint, cachedEtag)
-                activeConnection = conn
+                localConn = conn
+                if (activeOpId.get() == opId) activeConnection = conn
 
                 val code = conn.responseCode
+                val isManualNow = checkingIsManual
                 if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
-                    prefs.edit().putLong(KEY_LAST_CHECK, now()).apply()
-                    _state.value = _state.value.copy(
-                        status = if (manual) OtaStatus.UP_TO_DATE else OtaStatus.IDLE,
-                        sheetVisible = manual,
-                        lastCheckedAt = now()
-                    )
+                    val checkTs = now()
+                    prefs.edit().putLong(KEY_LAST_CHECK, checkTs).apply()
+                    if (activeOpId.get() == opId) {
+                        _state.value = _state.value.copy(
+                            status = if (isManualNow) OtaStatus.UP_TO_DATE else OtaStatus.IDLE,
+                            sheetVisible = isManualNow,
+                            release = null,
+                            lastCheckedAt = checkTs
+                        )
+                    }
                     return@launch
                 }
 
                 if (code == HttpURLConnection.HTTP_FORBIDDEN || code == 429) {
-                    _state.value = _state.value.copy(
-                        status = if (manual) OtaStatus.ERROR else OtaStatus.IDLE,
-                        sheetVisible = manual,
-                        errorMessage = "GitHub rate limit reached. Try again in a few minutes.",
-                        canRetryDownload = false
-                    )
+                    if (activeOpId.get() == opId) {
+                        _state.value = _state.value.copy(
+                            status = if (isManualNow) OtaStatus.ERROR else OtaStatus.IDLE,
+                            sheetVisible = isManualNow,
+                            errorMessage = "GitHub rate limit reached. Try again in a few minutes.",
+                            canRetryDownload = false
+                        )
+                    }
                     return@launch
                 }
 
                 if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                    prefs.edit().putLong(KEY_LAST_CHECK, now()).apply()
-                    _state.value = _state.value.copy(
-                        status = if (manual) OtaStatus.UP_TO_DATE else OtaStatus.IDLE,
-                        sheetVisible = manual,
-                        lastCheckedAt = now()
-                    )
+                    val checkTs = now()
+                    prefs.edit().putLong(KEY_LAST_CHECK, checkTs).apply()
+                    if (activeOpId.get() == opId) {
+                        _state.value = _state.value.copy(
+                            status = if (isManualNow) OtaStatus.UP_TO_DATE else OtaStatus.IDLE,
+                            sheetVisible = isManualNow,
+                            release = null,
+                            lastCheckedAt = checkTs
+                        )
+                    }
                     return@launch
                 }
 
@@ -393,9 +424,10 @@ class OtaUpdater private constructor(private val appContext: Context) {
                 }
 
                 val newEtag = conn.getHeaderField("ETag")
-                val rawBody = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val rawBody = conn.inputStream.use { readBoundedUtf8(it, maxBytes = 2L * 1024L * 1024L) }
                 conn.disconnect()
-                activeConnection = null
+                if (activeOpId.get() == opId) activeConnection = null
+                localConn = null
 
                 val currentVer = SemVer.parse(BuildConfig.VERSION_NAME) ?: SemVer(1, 0, 0)
                 val abis = Build.SUPPORTED_ABIS ?: arrayOf("arm64-v8a")
@@ -418,10 +450,13 @@ class OtaUpdater private constructor(private val appContext: Context) {
                     if (!newEtag.isNullOrBlank()) putString(etagKey, newEtag)
                 }.apply()
 
+                if (activeOpId.get() != opId) return@launch
+                val showManual = checkingIsManual
+
                 if (bestRelease == null) {
                     _state.value = _state.value.copy(
-                        status = if (manual) OtaStatus.UP_TO_DATE else OtaStatus.IDLE,
-                        sheetVisible = manual,
+                        status = if (showManual) OtaStatus.UP_TO_DATE else OtaStatus.IDLE,
+                        sheetVisible = showManual,
                         lastCheckedAt = checkTs,
                         release = null
                     )
@@ -430,7 +465,7 @@ class OtaUpdater private constructor(private val appContext: Context) {
 
                 val skipped = prefs.getString(KEY_SKIPPED_TAG, null)
                 val snoozedUntil = prefs.getLong(KEY_SNOOZED_UNTIL, 0L)
-                val suppressedByUser = !manual && !bestRelease.isForced &&
+                val suppressedByUser = !showManual && !bestRelease.isForced &&
                     (skipped == bestRelease.tagName || now() < snoozedUntil)
 
                 if (suppressedByUser) {
@@ -452,17 +487,20 @@ class OtaUpdater private constructor(private val appContext: Context) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    status = if (manual) OtaStatus.ERROR else OtaStatus.IDLE,
-                    sheetVisible = manual,
-                    errorMessage = if (manual) {
-                        e.message?.takeIf { it.isNotBlank() } ?: "Couldn’t check for updates right now."
-                    } else null,
-                    canRetryDownload = false
-                )
+                if (activeOpId.get() == opId) {
+                    val showManual = checkingIsManual
+                    _state.value = _state.value.copy(
+                        status = if (showManual) OtaStatus.ERROR else OtaStatus.IDLE,
+                        sheetVisible = showManual,
+                        errorMessage = if (showManual) {
+                            e.message?.takeIf { it.isNotBlank() } ?: "Couldn’t check for updates right now."
+                        } else null,
+                        canRetryDownload = false
+                    )
+                }
             } finally {
-                activeConnection?.disconnect()
-                activeConnection = null
+                runCatching { localConn?.disconnect() }
+                if (activeOpId.get() == opId) activeConnection = null
             }
         }
     }
@@ -470,6 +508,10 @@ class OtaUpdater private constructor(private val appContext: Context) {
     fun startDownload() {
         val release = _state.value.release ?: return
         val asset = release.apkAsset
+        if (!isSafeAssetFileName(asset.name) || !asset.name.lowercase(Locale.ROOT).endsWith(".apk")) {
+            failDownload("Blocked invalid installer filename.", retryable = false)
+            return
+        }
         if (!isAllowedGithubHttpsUrl(asset.downloadUrl)) {
             failDownload("Blocked untrusted download domain.", retryable = false)
             return
@@ -483,6 +525,7 @@ class OtaUpdater private constructor(private val appContext: Context) {
         }
 
         activeJob?.cancel()
+        val opId = activeOpId.incrementAndGet()
         activeJob = scope.launch {
             val partFile = File(updatesDir, "${asset.name}.part")
             val finalFile = File(updatesDir, asset.name)
@@ -493,13 +536,17 @@ class OtaUpdater private constructor(private val appContext: Context) {
                 status = OtaStatus.DOWNLOADING,
                 sheetVisible = true,
                 progress = DownloadProgress(totalBytes = asset.size),
+                verifiedFilePath = null,
                 errorMessage = null,
                 canRetryDownload = false
             )
 
+            var localConn: HttpURLConnection? = null
+            var verified = false
             try {
                 val conn = openConnectionWithSafeRedirects(asset.downloadUrl)
-                activeConnection = conn
+                localConn = conn
+                if (activeOpId.get() == opId) activeConnection = conn
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     throw IllegalStateException("Download failed with HTTP $code.")
@@ -514,7 +561,7 @@ class OtaUpdater private constructor(private val appContext: Context) {
 
                 conn.inputStream.use { input ->
                     FileOutputStream(partFile).use { output ->
-                        while (isActive) {
+                        while (isActive && activeOpId.get() == opId) {
                             val read = input.read(buffer)
                             if (read < 0) break
                             output.write(buffer, 0, read)
@@ -527,25 +574,27 @@ class OtaUpdater private constructor(private val appContext: Context) {
                                 lastPercent = percent
                                 val speed = if (elapsedMs > 200L) ((downloaded * 1000.0) / elapsedMs).roundToLong() else 0L
                                 val eta = if (speed > 0L && totalBytes > downloaded) (totalBytes - downloaded) / speed else -1L
-                                _state.value = _state.value.copy(
-                                    progress = DownloadProgress(
-                                        bytesDownloaded = downloaded,
-                                        totalBytes = totalBytes,
-                                        percent = percent,
-                                        speedBytesPerSec = speed,
-                                        etaSeconds = eta
+                                if (activeOpId.get() == opId) {
+                                    _state.value = _state.value.copy(
+                                        progress = DownloadProgress(
+                                            bytesDownloaded = downloaded,
+                                            totalBytes = totalBytes,
+                                            percent = percent,
+                                            speedBytesPerSec = speed,
+                                            etaSeconds = eta
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                         output.flush()
                     }
                 }
                 conn.disconnect()
-                activeConnection = null
+                localConn = null
+                if (activeOpId.get() == opId) activeConnection = null
 
-                if (!isActive) {
-                    partFile.delete()
+                if (!isActive || activeOpId.get() != opId) {
                     return@launch
                 }
 
@@ -561,7 +610,6 @@ class OtaUpdater private constructor(private val appContext: Context) {
 
                 // Exact byte length verification
                 if (asset.size > 0L && downloaded != asset.size) {
-                    partFile.delete()
                     failDownload("Download size mismatch. The file may be incomplete.", retryable = true)
                     return@launch
                 }
@@ -574,20 +622,21 @@ class OtaUpdater private constructor(private val appContext: Context) {
                 if (expectedSha256 != null) {
                     val actualSha256 = computeFileSha256(partFile)
                     if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
-                        partFile.delete()
                         failDownload("Security check failed (SHA-256 mismatch). Corrupted file deleted.", retryable = true)
                         return@launch
                     }
                 } else if (OtaConfig.REQUIRE_CHECKSUM) {
-                    partFile.delete()
                     failDownload("Missing SHA-256 checksum on this release. Install blocked for safety.", retryable = false)
                     return@launch
                 }
+
+                if (!isActive || activeOpId.get() != opId) return@launch
 
                 if (!partFile.renameTo(finalFile)) {
                     partFile.copyTo(finalFile, overwrite = true)
                     partFile.delete()
                 }
+                verified = true
 
                 _state.value = _state.value.copy(
                     verifiedFilePath = finalFile.absolutePath,
@@ -595,32 +644,44 @@ class OtaUpdater private constructor(private val appContext: Context) {
                 )
 
                 withContext(Dispatchers.Main) {
-                    attemptInstall()
+                    if (activeOpId.get() == opId) attemptInstall()
                 }
             } catch (e: CancellationException) {
-                partFile.delete()
                 throw e
             } catch (e: Exception) {
-                partFile.delete()
-                failDownload(
-                    e.message?.takeIf { it.isNotBlank() } ?: "Download interrupted. Check your connection and retry.",
-                    retryable = true
-                )
+                if (activeOpId.get() == opId) {
+                    failDownload(
+                        e.message?.takeIf { it.isNotBlank() } ?: "Download interrupted. Check your connection and retry.",
+                        retryable = true
+                    )
+                }
             } finally {
-                activeConnection?.disconnect()
-                activeConnection = null
+                if (activeOpId.get() == opId) {
+                    if (!verified) {
+                        runCatching { partFile.delete() }
+                        runCatching { finalFile.delete() }
+                    }
+                    activeConnection = null
+                }
+                runCatching { localConn?.disconnect() }
             }
         }
     }
 
     fun cancelDownload() {
+        activeOpId.incrementAndGet()
         activeJob?.cancel()
         activeJob = null
-        runCatching { activeConnection?.disconnect() }
+        val conn = activeConnection
         activeConnection = null
+        runCatching { conn?.disconnect() }
         val release = _state.value.release
         if (release != null) {
-            runCatching { File(updatesDir, "${release.apkAsset.name}.part").delete() }
+            runCatching {
+                if (isSafeAssetFileName(release.apkAsset.name)) {
+                    File(updatesDir, "${release.apkAsset.name}.part").delete()
+                }
+            }
             _state.value = _state.value.copy(
                 status = OtaStatus.UPDATE_AVAILABLE,
                 progress = DownloadProgress(totalBytes = release.apkAsset.size),
@@ -761,12 +822,16 @@ class OtaUpdater private constructor(private val appContext: Context) {
     }
 
     private fun fetchChecksum(sumAsset: ReleaseAsset, apkName: String): String? {
+        var conn: HttpURLConnection? = null
         return runCatching {
-            val conn = openConnectionWithSafeRedirects(sumAsset.downloadUrl)
-            val content = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            conn.disconnect()
+            conn = openConnectionWithSafeRedirects(sumAsset.downloadUrl)
+            val code = conn!!.responseCode
+            if (code !in 200..299) return@runCatching null
+            val content = conn!!.inputStream.use { readBoundedUtf8(it, maxBytes = 64L * 1024L) }
             parseSha256FromChecksumFile(content, apkName)
-        }.getOrNull()
+        }.getOrNull().also {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     private fun computeFileSha256(file: File): String {

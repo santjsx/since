@@ -233,10 +233,10 @@ fun homeGroups(
     zone: ZoneId = ZoneId.systemDefault(),
     collator: Collator = Collator.getInstance()
 ): Map<Int, List<Row>> {
-    val trimmed = query.trim()
+    val needle = normalized(query)
     return rows
         .filter {
-            it.a.name.contains(trimmed, ignoreCase = true) && when (filter) {
+            (needle.isEmpty() || normalized(it.a.name).contains(needle)) && when (filter) {
                 1 -> it.group(today, zone) <= 1
                 2 -> it.a.pin
                 else -> true

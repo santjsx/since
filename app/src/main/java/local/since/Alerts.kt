@@ -270,47 +270,52 @@ open class Refresh : BroadcastReceiver() {
             try {
                 val store = Store.get(context)
                 synchronized(store) {
-                    if (this@Refresh is AlertAction) {
-                        val kg = context.getSystemService(KeyguardManager::class.java)
-                        if (kg.isDeviceLocked) return@synchronized
+                    try {
+                        run action@{
+                            if (this@Refresh is AlertAction) {
+                                val kg = context.getSystemService(KeyguardManager::class.java)
+                                if (kg?.isDeviceLocked == true) return@action
 
-                        val currentEpoch = store.epoch()
-                        val intentEpoch = intent.getStringExtra("epoch")
-                        if (intentEpoch != currentEpoch) return@synchronized
+                                val currentEpoch = store.epoch()
+                                val intentEpoch = intent.getStringExtra("epoch")
+                                if (intentEpoch != currentEpoch) return@action
 
-                        val id = intent.getStringExtra("id") ?: return@synchronized
-                        val a = store.readableDatabase.find(id) ?: return@synchronized
+                                val id = intent.getStringExtra("id") ?: return@action
+                                val a = store.readableDatabase.find(id) ?: return@action
 
-                        if (intent.action == "Undo") {
-                            val req = intent.getStringExtra("req") ?: return@synchronized
-                            store.undo(req)
-                            context.manager().cancel(id, UNDO_ID)
-                        } else if (
-                            a.token == intent.getStringExtra("token") &&
-                            a.delivered &&
-                            a.effectiveReminderActive() &&
-                            !store.prefs.getBoolean("private", false)
-                        ) {
-                            if (intent.action == "Done") {
-                                context.manager().cancel(id, DUE_ID)
-                                store.log(a, a.token, alert = true)
-                                store.post(a, currentEpoch, undo = a.token)
-                            } else if (intent.action == "Snooze 1 hour") {
-                                context.manager().cancel(id, DUE_ID)
-                                store.write {
-                                    updateTracker(
-                                        a.copy(
-                                            snooze = now() + 3_600_000L,
-                                            token = uuid(),
-                                            delivered = false,
-                                            rev = a.rev + 1
-                                        )
-                                    )
+                                if (intent.action == "Undo") {
+                                    val req = intent.getStringExtra("req") ?: return@action
+                                    store.undo(req)
+                                    context.manager().cancel(id, UNDO_ID)
+                                } else if (
+                                    a.token == intent.getStringExtra("token") &&
+                                    a.delivered &&
+                                    a.effectiveReminderActive() &&
+                                    !store.prefs.getBoolean("private", false)
+                                ) {
+                                    if (intent.action == "Done") {
+                                        store.log(a, a.token, alert = true)
+                                        context.manager().cancel(id, DUE_ID)
+                                        store.post(a, currentEpoch, undo = a.token)
+                                    } else if (intent.action == "Snooze 1 hour") {
+                                        store.write {
+                                            updateTracker(
+                                                a.copy(
+                                                    snooze = now() + 3_600_000L,
+                                                    token = uuid(),
+                                                    delivered = false,
+                                                    rev = a.rev + 1
+                                                )
+                                            )
+                                        }
+                                        context.manager().cancel(id, DUE_ID)
+                                    }
                                 }
                             }
                         }
+                    } finally {
+                        store.reconcile()
                     }
-                    store.reconcile()
                 }
             } catch (_: Exception) {
                 android.util.Log.w("Since", "Could not apply reminder action")

@@ -104,6 +104,58 @@ fun readBoundedUtf8(stream: InputStream, maxBytes: Long = MAX_BACKUP_BYTES): Str
     return out.toString(Charsets.UTF_8.name())
 }
 
+private fun JSONObject.requireStrictString(key: String, label: String): String {
+    if (!has(key) || isNull(key)) throw IllegalArgumentException("Missing $label.")
+    val raw = opt(key)
+    if (raw !is String) throw IllegalArgumentException("Invalid $label (expected text).")
+    return raw
+}
+
+private fun JSONObject.optStrictString(key: String, fallback: String = ""): String {
+    if (!has(key) || isNull(key)) return fallback
+    val raw = opt(key)
+    if (raw !is String) throw IllegalArgumentException("Invalid value for $key (expected text).")
+    return raw
+}
+
+private fun JSONObject.requireStrictLong(key: String, label: String): Long {
+    if (!has(key) || isNull(key)) throw IllegalArgumentException("Missing $label.")
+    val raw = opt(key)
+    return when (raw) {
+        is Int -> raw.toLong()
+        is Long -> raw
+        else -> throw IllegalArgumentException("Invalid $label (expected whole number).")
+    }
+}
+
+private fun JSONObject.optStrictLong(key: String, fallback: Long, label: String): Long {
+    if (!has(key) || isNull(key)) return fallback
+    val raw = opt(key)
+    return when (raw) {
+        is Int -> raw.toLong()
+        is Long -> raw
+        else -> throw IllegalArgumentException("Invalid $label (expected whole number).")
+    }
+}
+
+private fun JSONObject.requireStrictInt(key: String, label: String): Int {
+    if (!has(key) || isNull(key)) throw IllegalArgumentException("Missing $label.")
+    val raw = opt(key)
+    return when (raw) {
+        is Int -> raw
+        is Long -> if (raw in Int.MIN_VALUE..Int.MAX_VALUE) raw.toInt()
+        else throw IllegalArgumentException("Invalid $label (out of range).")
+        else -> throw IllegalArgumentException("Invalid $label (expected whole number).")
+    }
+}
+
+private fun JSONObject.optStrictBoolean(key: String, fallback: Boolean = false): Boolean {
+    if (!has(key) || isNull(key)) return fallback
+    val raw = opt(key)
+    if (raw !is Boolean) throw IllegalArgumentException("Invalid value for $key (expected boolean).")
+    return raw
+}
+
 /**
  * Strictly validates an imported backup JSON string. Never mutates history or executes imported content.
  */
@@ -115,19 +167,13 @@ fun decodeAndValidateBackup(json: String, currentNow: Long = now()): BackupBundl
         throw IllegalArgumentException("Backup file isn’t valid JSON.")
     }
 
-    if (!root.has("formatVersion") || root.isNull("formatVersion")) {
-        throw IllegalArgumentException("Missing backup format version.")
-    }
-    val version = root.optInt("formatVersion", -1)
+    val version = root.requireStrictInt("formatVersion", "backup format version")
     if (version != BACKUP_FORMAT_VERSION) {
         throw IllegalArgumentException("Unsupported backup version ($version).")
     }
 
-    val exportedAt = if (root.has("exportedAt") && !root.isNull("exportedAt")) {
-        root.optLong("exportedAt", -1L).also {
-            if (it <= 0L) throw IllegalArgumentException("Invalid export timestamp.")
-        }
-    } else currentNow
+    val exportedAt = root.optStrictLong("exportedAt", currentNow, "export timestamp")
+    if (exportedAt <= 0L) throw IllegalArgumentException("Invalid export timestamp.")
 
     val actsJson = root.optJSONArray("activities")
         ?: throw IllegalArgumentException("Backup is missing activities.")
@@ -140,27 +186,24 @@ fun decodeAndValidateBackup(json: String, currentNow: Long = now()): BackupBundl
     for (i in 0 until actsJson.length()) {
         val obj = actsJson.optJSONObject(i)
             ?: throw IllegalArgumentException("Invalid activity record at index $i.")
-        val id = obj.optString("id", "").trim()
+        val id = obj.requireStrictString("id", "activity ID at index $i").trim()
         if (id.isEmpty()) throw IllegalArgumentException("Activity at index $i has no ID.")
         if (!activityIds.add(id)) throw IllegalArgumentException("Duplicate activity ID found.")
 
-        val displayName = obj.optString("displayName", "").trim()
+        val displayName = obj.requireStrictString("displayName", "activity name").trim()
         val nameLen = characters(displayName)
         if (nameLen !in 1..80) {
             throw IllegalArgumentException("An activity name is invalid (must be 1–80 characters).")
         }
 
-        if (!obj.has("createdAt") || obj.isNull("createdAt")) {
-            throw IllegalArgumentException("Activity is missing createdAt timestamp.")
-        }
-        val createdAt = obj.getLong("createdAt")
+        val createdAt = obj.requireStrictLong("createdAt", "activity createdAt timestamp")
         if (createdAt < 0) throw IllegalArgumentException("Invalid activity createdAt timestamp.")
-        val updatedAt = if (obj.has("updatedAt") && !obj.isNull("updatedAt")) obj.getLong("updatedAt") else createdAt
+        val updatedAt = obj.optStrictLong("updatedAt", createdAt, "activity updatedAt timestamp")
         if (updatedAt < 0) throw IllegalArgumentException("Invalid activity updatedAt timestamp.")
 
-        val pinned = obj.optBoolean("pinned", false)
+        val pinned = obj.optStrictBoolean("pinned", false)
         val archivedAt: Long? = if (obj.has("archivedAt") && !obj.isNull("archivedAt")) {
-            obj.getLong("archivedAt").also {
+            obj.requireStrictLong("archivedAt", "archivedAt timestamp").also {
                 if (it < 0) throw IllegalArgumentException("Invalid archivedAt timestamp.")
             }
         } else null
@@ -173,10 +216,10 @@ fun decodeAndValidateBackup(json: String, currentNow: Long = now()): BackupBundl
         var every = 0
         var unit = "days"
         if (hasVal && hasUnit) {
-            val rawUnit = obj.getString("intervalUnit")
+            val rawUnit = obj.requireStrictString("intervalUnit", "interval unit")
             val max = limits[rawUnit]
                 ?: throw IllegalArgumentException("Unknown interval unit: $rawUnit")
-            val rawEvery = obj.getInt("intervalValue")
+            val rawEvery = obj.requireStrictInt("intervalValue", "interval value")
             if (rawEvery !in 1..max) {
                 throw IllegalArgumentException("Interval value $rawEvery out of range for $rawUnit.")
             }
@@ -186,16 +229,17 @@ fun decodeAndValidateBackup(json: String, currentNow: Long = now()): BackupBundl
 
         val firstDue: LocalDate? = if (obj.has("firstDueLocalDate") && !obj.isNull("firstDueLocalDate")) {
             try {
-                LocalDate.parse(obj.getString("firstDueLocalDate"))
+                LocalDate.parse(obj.requireStrictString("firstDueLocalDate", "first due date"))
+            } catch (e: IllegalArgumentException) {
+                throw if (e.message?.startsWith("Invalid first due date") == true) e
+                else IllegalArgumentException("Invalid first due date in backup.")
             } catch (_: Exception) {
                 throw IllegalArgumentException("Invalid first due date in backup.")
             }
         } else null
 
-        val notifyRequested = obj.optBoolean("notifyRequested", false)
-        val prefTimeStr = if (obj.has("preferredLocalTime") && !obj.isNull("preferredLocalTime")) {
-            obj.getString("preferredLocalTime")
-        } else "09:00"
+        val notifyRequested = obj.optStrictBoolean("notifyRequested", false)
+        val prefTimeStr = obj.optStrictString("preferredLocalTime", "09:00")
         val preferredTime = try {
             LocalTime.parse(prefTimeStr)
         } catch (_: Exception) {
@@ -229,52 +273,52 @@ fun decodeAndValidateBackup(json: String, currentNow: Long = now()): BackupBundl
     for (i in 0 until compsJson.length()) {
         val obj = compsJson.optJSONObject(i)
             ?: throw IllegalArgumentException("Invalid completion record at index $i.")
-        val id = obj.optString("id", "").trim()
+        val id = obj.requireStrictString("id", "completion ID at index $i").trim()
         if (id.isEmpty()) throw IllegalArgumentException("Completion at index $i has no ID.")
         if (!entryIds.add(id)) throw IllegalArgumentException("Duplicate completion ID found.")
 
-        val activityId = obj.optString("activityId", "").trim()
+        val activityId = obj.requireStrictString("activityId", "completion activityId").trim()
         if (activityId !in activityIds) {
             throw IllegalArgumentException("Backup contains an entry referencing a missing activity.")
         }
 
-        if (!obj.has("occurredAt") || obj.isNull("occurredAt")) {
-            throw IllegalArgumentException("Completion is missing occurredAt timestamp.")
-        }
-        val occurredAt = obj.getLong("occurredAt")
+        val occurredAt = obj.requireStrictLong("occurredAt", "completion occurredAt timestamp")
         if (occurredAt < 0) throw IllegalArgumentException("Invalid completion timestamp.")
 
         if (!ownerAtPairs.add(activityId to occurredAt)) {
             throw IllegalArgumentException("Duplicate timestamp found for the same activity.")
         }
 
-        val zoneStr = if (obj.has("originalZoneId") && !obj.isNull("originalZoneId")) {
-            obj.getString("originalZoneId")
-        } else ZoneId.systemDefault().id
-        try {
+        val zoneStr = obj.optStrictString("originalZoneId", ZoneId.systemDefault().id)
+        val parsedZone = try {
             ZoneId.of(zoneStr)
         } catch (_: Exception) {
             throw IllegalArgumentException("Invalid time zone in backup: $zoneStr")
         }
 
         val offsetSec = if (obj.has("originalOffsetSeconds") && !obj.isNull("originalOffsetSeconds")) {
-            obj.getInt("originalOffsetSeconds").also {
+            obj.requireStrictInt("originalOffsetSeconds", "UTC offset").also {
                 try {
                     ZoneOffset.ofTotalSeconds(it)
                 } catch (_: Exception) {
                     throw IllegalArgumentException("Invalid UTC offset in backup.")
                 }
             }
-        } else occurredAt.local(ZoneId.of(zoneStr)).offset.totalSeconds
+        } else occurredAt.local(parsedZone).offset.totalSeconds
 
-        val note = if (obj.has("note") && !obj.isNull("note")) obj.getString("note") else ""
+        val note = obj.optStrictString("note", "")
         if (characters(note) > 1000) {
             throw IllegalArgumentException("A completion note exceeds 1,000 characters.")
         }
 
-        val createdAt = if (obj.has("createdAt") && !obj.isNull("createdAt")) obj.getLong("createdAt") else occurredAt
-        val updatedAt = if (obj.has("updatedAt") && !obj.isNull("updatedAt")) obj.getLong("updatedAt") else createdAt
-        val source = if (obj.has("source") && !obj.isNull("source")) obj.getString("source") else "import"
+        val createdAt = obj.optStrictLong("createdAt", occurredAt, "completion createdAt timestamp")
+        if (createdAt < 0) throw IllegalArgumentException("Invalid completion createdAt timestamp.")
+        val updatedAt = obj.optStrictLong("updatedAt", createdAt, "completion updatedAt timestamp")
+        if (updatedAt < 0) throw IllegalArgumentException("Invalid completion updatedAt timestamp.")
+        val source = obj.optStrictString("source", "import").ifBlank { "import" }
+        if (characters(source) > 40) {
+            throw IllegalArgumentException("Invalid completion source value in backup.")
+        }
 
         entries.add(
             Entry(

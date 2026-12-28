@@ -394,6 +394,13 @@ fun HistoryScreen(
     open: (String) -> Unit
 ) {
     val rowMap = remember(rows) { rows.associateBy { it.a.id } }
+    val collator = remember { java.text.Collator.getInstance() }
+    val sortedRows = remember(rowMap, collator) {
+        rowMap.values.sortedWith(compareBy<Row, String>(collator) { it.a.name }.thenBy { it.a.id })
+    }
+    val grouped = remember(entries, limit) {
+        entries.take(limit).groupBy { it.at.day() }
+    }
     val weekdayFmt = remember { DateTimeFormatter.ofPattern("EEEE", Locale.getDefault()) }
     var menu by remember { mutableStateOf(false) }
 
@@ -458,7 +465,7 @@ fun HistoryScreen(
                                     change("", from, to)
                                 }
                             )
-                            rowMap.values.sortedBy { it.a.name }.forEach { r ->
+                            sortedRows.forEach { r ->
                                 val label = r.a.name + if (r.a.archived) " · Archived" else ""
                                 DropdownMenuItem(
                                     text = { Text(label) },
@@ -499,7 +506,6 @@ fun HistoryScreen(
                 }
             }
         } else {
-            val grouped = entries.take(limit).groupBy { it.at.day() }
             val firstDate = grouped.keys.firstOrNull()
             grouped.forEach { (date, dayItems) ->
                 item("d$date") {
