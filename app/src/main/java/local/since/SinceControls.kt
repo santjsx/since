@@ -208,7 +208,7 @@ fun SinceToggle(
 
     Box(
         modifier = modifier
-            .size(width = 48.dp, height = 40.dp)
+            .size(width = 48.dp, height = SinceSpace.minTouch)
             .clickable(
                 role = Role.Switch,
                 interactionSource = remember { MutableInteractionSource() },
@@ -242,8 +242,8 @@ fun SinceToggle(
 }
 
 /**
- * Architectural hairline confirmation dialog replacing stock Material 3 AlertDialog.
- * Full-width edge-to-edge action footer split by a crisp vertical hairline.
+ * Architectural hairline dialog replacing every stock Material 3 AlertDialog across the app.
+ * Features unified concentric 22dp radius, GPU scale+fade arrival, and crisp split hairline footer.
  */
 @Composable
 fun SinceDialog(
@@ -251,10 +251,26 @@ fun SinceDialog(
     body: String,
     action: String,
     destructive: Boolean = false,
+    cancelLabel: String? = "Cancel",
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null,
     cancel: () -> Unit,
     accept: () -> Unit
 ) {
     val view = LocalView.current
+    val animEnabled = LocalAnimationsEnabled.current
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val scale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.96f,
+        animationSpec = if (animEnabled) SinceMotion.snappySpring() else tween(0),
+        label = "dialogScale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(if (animEnabled) SinceMotion.FEEDBACK_MS else 0, easing = SinceMotion.EaseOut),
+        label = "dialogAlpha"
+    )
+
     Dialog(
         onDismissRequest = cancel,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -264,6 +280,11 @@ fun SinceDialog(
                 .padding(horizontal = 24.dp)
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
                 .clip(RoundedCornerShape(22.dp))
                 .background(extraColors.sheet)
                 .border(SinceSpace.hairline, extraColors.divider, RoundedCornerShape(22.dp))
@@ -284,6 +305,10 @@ fun SinceDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = muted
                 )
+                if (extraContent != null) {
+                    Spacer(Modifier.height(2.dp))
+                    extraContent()
+                }
             }
             Hairline(horizontalPadding = false)
             Row(
@@ -292,32 +317,35 @@ fun SinceDialog(
                     .height(54.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(onClick = cancel),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Cancel",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = muted,
-                        maxLines = 1,
-                        softWrap = false
+                if (cancelLabel != null) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(role = Role.Button, onClick = cancel),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = cancelLabel,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = muted,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .width(SinceSpace.hairline)
+                            .fillMaxHeight()
+                            .background(extraColors.divider)
                     )
                 }
                 Box(
-                    Modifier
-                        .width(SinceSpace.hairline)
-                        .fillMaxHeight()
-                        .background(extraColors.divider)
-                )
-                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                             accept()
                         },
@@ -328,7 +356,8 @@ fun SinceDialog(
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = if (destructive) colors.error else colors.onSurface,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

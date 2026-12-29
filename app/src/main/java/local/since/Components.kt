@@ -962,3 +962,147 @@ fun TimelineMarker(isLatest: Boolean, showLineAbove: Boolean, showLineBelow: Boo
         }
     }
 }
+
+/**
+ * Real-data cadence rhythm strip plotting actual calendar-day gaps between consecutive logs.
+ * Draws a hairline dashed target rule when a repeat interval exists — zero invented data.
+ */
+@Composable
+fun IntervalRhythmStrip(
+    stats: IntervalStats,
+    modifier: Modifier = Modifier
+) {
+    val trackColor = extraColors.divider
+    val onTimeColor = colors.primary
+    val overColor = colors.error
+    val neutralInk = colors.onSurface.copy(alpha = 0.72f)
+    val targetColor = muted.copy(alpha = 0.75f)
+    val target = stats.targetDays
+    val avgFormatted = remember(stats.averageDays) {
+        if (stats.averageDays % 1.0 == 0.0) {
+            quantity(stats.averageDays.toLong(), "day")
+        } else {
+            String.format(java.util.Locale.getDefault(), "%.1f days", stats.averageDays)
+        }
+    }
+    val rangeText = if (stats.minDays == stats.maxDays) {
+        quantity(stats.minDays, "day")
+    } else {
+        "${stats.minDays}–${stats.maxDays} days"
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Actual cadence",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = muted
+                )
+                Text(
+                    text = avgFormatted,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = colors.onSurface
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (target != null) "Target ${quantity(target.toLong(), "day")}" else "Range",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = muted
+                )
+                Text(
+                    text = rangeText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface
+                )
+            }
+        }
+
+        val maxVal = maxOf(
+            stats.maxDays.toFloat(),
+            (target ?: 0).toFloat(),
+            1f
+        )
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .semantics {
+                    contentDescription = "Actual gap rhythm across ${stats.gapsDays.size} intervals, averaging $avgFormatted, ranging $rangeText"
+                }
+        ) {
+            val baseY = size.height - 2.dp.toPx()
+            val usableH = size.height - 8.dp.toPx()
+            val count = stats.gapsDays.size
+            val slotW = size.width / maxOf(count, 1)
+            val barW = minOf(slotW * 0.42f, 10.dp.toPx()).coerceAtLeast(3.dp.toPx())
+
+            // Base hairline axis
+            drawLine(trackColor, Offset(0f, baseY), Offset(size.width, baseY), strokeWidth = 1.dp.toPx())
+
+            // Optional dashed target cadence line
+            if (target != null && target > 0) {
+                val targetY = baseY - (target.toFloat() / maxVal) * usableH
+                val dash = 4.dp.toPx()
+                val gap = 4.dp.toPx()
+                var x = 0f
+                while (x < size.width) {
+                    val endX = minOf(x + dash, size.width)
+                    drawLine(targetColor, Offset(x, targetY), Offset(endX, targetY), strokeWidth = 1.dp.toPx())
+                    x += dash + gap
+                }
+            }
+
+            // Proportional gap stems (right-aligned oldest -> newest)
+            stats.gapsDays.forEachIndexed { idx, days ->
+                val cx = slotW * idx + slotW / 2f
+                val h = ((days.toFloat() / maxVal) * usableH).coerceAtLeast(if (days > 0) 4.dp.toPx() else 2.dp.toPx())
+                val color = when {
+                    target == null -> neutralInk
+                    days > target -> overColor
+                    else -> onTimeColor
+                }
+                drawLine(
+                    color = color,
+                    start = Offset(cx, baseY),
+                    end = Offset(cx, baseY - h),
+                    strokeWidth = barW,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = if (stats.gapsDays.size == 1) "Last gap" else "Older",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                color = muted
+            )
+            Text(
+                text = "${stats.gapsDays.size} recorded ${if (stats.gapsDays.size == 1) "gap" else "gaps"}",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                color = muted
+            )
+            Text(
+                text = "Latest",
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                color = muted
+            )
+        }
+    }
+}

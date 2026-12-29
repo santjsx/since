@@ -332,46 +332,39 @@ fun SettingsScreen(
             }
             append("\n\nAppearance preferences stay unchanged.")
         }
-        AlertDialog(
-            onDismissRequest = { pendingRestore = null },
-            containerColor = if (extraColors.isDark) extraColors.elevated else colors.background,
-            shape = RoundedCornerShape(18.dp),
-            title = { Text("Replace local data?", style = MaterialTheme.typography.titleLarge) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(body, style = MaterialTheme.typography.bodyMedium, color = muted)
-                    TextButton(onClick = {
+        SinceDialog(
+            title = "Replace local data?",
+            body = body,
+            action = "Replace my data",
+            destructive = true,
+            extraContent = {
+                TextButton(
+                    onClick = {
                         exportLauncher.launch("since-backup-${LocalDate.now()}.json")
-                    }) {
-                        Text("Export current data first", color = colors.primary)
+                    },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = SinceSpace.minTouch)
+                ) {
+                    Text("Export current data first", color = colors.primary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            cancel = { pendingRestore = null },
+            accept = {
+                val chosen = preview.bundle
+                pendingRestore = null
+                commit(
+                    "",
+                    {
+                        store.replaceAll(chosen)
+                        store.cancelAllAlerts()
+                    },
+                    {
+                        notify(
+                            "Restored ${chosen.activities.size} activities and ${chosen.entries.size} entries." +
+                                if (preview.incomingPausedAlerts > 0) " Reminders are paused until reviewed." else ""
+                        )
                     }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val chosen = preview.bundle
-                    pendingRestore = null
-                    commit(
-                        "",
-                        {
-                            store.replaceAll(chosen)
-                            store.cancelAllAlerts()
-                        },
-                        {
-                            notify(
-                                "Restored ${chosen.activities.size} activities and ${chosen.entries.size} entries." +
-                                    if (preview.incomingPausedAlerts > 0) " Reminders are paused until reviewed." else ""
-                            )
-                        }
-                    )
-                }) {
-                    Text("Replace my data", color = colors.error, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingRestore = null }) {
-                    Text("Cancel", color = muted)
-                }
+                )
             }
         )
     }
@@ -402,52 +395,32 @@ fun SettingsScreen(
     }
 
     if (privacyDialog) {
-        AlertDialog(
-            onDismissRequest = { privacyDialog = false },
-            containerColor = if (extraColors.isDark) extraColors.elevated else colors.background,
-            shape = RoundedCornerShape(18.dp),
-            title = { Text("Privacy summary", style = MaterialTheme.typography.titleLarge) },
-            text = {
-                Text(
-                    "Since stores all activities and completions in private on-device storage.\n\n" +
-                        "• Network access is used only to check GitHub Releases for app updates (with ETag caching)\n" +
-                        "• No analytics SDK or telemetry\n" +
-                        "• No ads, accounts, or tracking\n" +
-                        "• Excluded from automatic cloud backup\n" +
-                        "• Optional notifications stay on device",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = muted
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { privacyDialog = false }) {
-                    Text("Done", color = colors.primary)
-                }
-            }
+        SinceDialog(
+            title = "Privacy summary",
+            body = "Since stores all activities and completions in private on-device storage.\n\n" +
+                "• Network access is used only to check GitHub Releases for app updates (with ETag caching)\n" +
+                "• No analytics SDK or telemetry\n" +
+                "• No ads, accounts, or tracking\n" +
+                "• Excluded from automatic cloud backup\n" +
+                "• Optional notifications stay on device",
+            action = "Done",
+            cancelLabel = null,
+            cancel = { privacyDialog = false },
+            accept = { privacyDialog = false }
         )
     }
 
     if (licensesDialog) {
-        AlertDialog(
-            onDismissRequest = { licensesDialog = false },
-            containerColor = if (extraColors.isDark) extraColors.elevated else colors.background,
-            shape = RoundedCornerShape(18.dp),
-            title = { Text("Open source licenses", style = MaterialTheme.typography.titleLarge) },
-            text = {
-                Text(
-                    "Since is built with:\n\n" +
-                        "• Kotlin Standard Library (Apache 2.0)\n" +
-                        "• Jetpack Compose & Material 3 (Apache 2.0)\n" +
-                        "• AndroidX Activity & WorkManager (Apache 2.0)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = muted
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { licensesDialog = false }) {
-                    Text("Close", color = colors.primary)
-                }
-            }
+        SinceDialog(
+            title = "Open source licenses",
+            body = "Since is built with:\n\n" +
+                "• Kotlin Standard Library (Apache 2.0)\n" +
+                "• Jetpack Compose & Material 3 (Apache 2.0)\n" +
+                "• AndroidX Activity & WorkManager (Apache 2.0)",
+            action = "Close",
+            cancelLabel = null,
+            cancel = { licensesDialog = false },
+            accept = { licensesDialog = false }
         )
     }
 }
@@ -464,7 +437,7 @@ private fun SettingsRow(
     val modifier = Modifier
         .fillMaxWidth()
         .heightIn(min = 60.dp)
-        .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+        .let { if (onClick != null) it.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else it }
         .padding(vertical = 10.dp)
 
     Row(

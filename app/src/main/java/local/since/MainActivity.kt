@@ -212,7 +212,7 @@ fun SinceApp(host: MainActivity) {
             if (detail.isEmpty()) return@LaunchedEffect
             try {
                 val loadedDetail = withContext(Dispatchers.IO) {
-                    store.history(detail, limit = 6)
+                    store.history(detail, limit = 13)
                 }
                 detailEntriesMap = detailEntriesMap + (detail to loadedDetail)
             } catch (e: CancellationException) {
@@ -858,7 +858,10 @@ fun HomeScreen(
                 .size(SinceSpace.minTouch)
                 .semantics { contentDescription = "Add activity" }
                 .clip(CircleShape)
-                .clickable { add("") },
+                .clickable(
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClickLabel = "Add activity"
+                ) { add("") },
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -1278,7 +1281,6 @@ private fun SwissPosterHero(
                     modifier = Modifier
                         .weight(1f)
                         .semantics(mergeDescendants = true) { contentDescription = parts.spoken },
-                    verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
@@ -1289,7 +1291,8 @@ private fun SwissPosterHero(
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.displaySmall,
                         color = accentColor,
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.alignByBaseline()
                     )
                     Text(
                         text = when (parts.unit) {
@@ -1304,8 +1307,8 @@ private fun SwissPosterHero(
                         },
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Normal),
                         color = muted,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                        maxLines = 1
+                        maxLines = 1,
+                        modifier = Modifier.alignByBaseline()
                     )
                 }
             }

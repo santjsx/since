@@ -91,7 +91,11 @@ fun TimelineEntryLine(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (title.isNotEmpty()) title else stamp(e.at),
+                        text = when {
+                            title.isNotEmpty() && isArchived -> "$title · Archived"
+                            title.isNotEmpty() -> title
+                            else -> stamp(e.at)
+                        },
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = if (title.isNotEmpty()) 15.5.sp else 14.5.sp,
                             fontWeight = if (isLatest) FontWeight.SemiBold else FontWeight.Normal,
@@ -99,17 +103,6 @@ fun TimelineEntryLine(
                         ),
                         color = colors.onSurface
                     )
-                    if (isArchived && title.isNotEmpty()) {
-                        Text(
-                            text = "Archived",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                            color = muted,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(extraColors.elevated)
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
                 }
                 if (title.isNotEmpty()) {
                     Spacer(Modifier.width(10.dp))
@@ -300,6 +293,20 @@ fun DetailScreen(
             Hairline()
         }
 
+        // Real-data cadence rhythm strip (only shown when >= 2 actual entries exist)
+        val intervalStats = remember(entries, a.every, a.unit) {
+            computeIntervalStats(entries, targetIntervalDays(a.every, a.unit))
+        }
+        if (intervalStats != null) {
+            Spacer(Modifier.height(24.dp))
+            IntervalRhythmStrip(
+                stats = intervalStats,
+                modifier = pad
+            )
+            Spacer(Modifier.height(8.dp))
+            if (a.every == 0) Hairline()
+        }
+
         // Recent entries timeline
         SectionHeader("Recent entries", count = if (row.count > 0) row.count else null)
         val recent = entries.take(5)
@@ -371,7 +378,7 @@ private fun SpecRow(label: String, value: String, valueColor: Color = colors.onS
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = valueColor,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.SemiBold
         )
     }
 }
@@ -418,7 +425,12 @@ fun HistoryScreen(
                 ) {
                     Heading("History")
                     Text(
-                        text = if (entries.isEmpty()) "No entries" else "${minOf(entries.size, limit)} shown",
+                        text = when {
+                            entries.isEmpty() -> "No entries"
+                            entries.size > limit -> "$limit of $limit+ shown"
+                            entries.size == 1 -> "1 entry"
+                            else -> "${entries.size} entries"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = muted,
                         modifier = Modifier.padding(bottom = 5.dp)
@@ -433,7 +445,7 @@ fun HistoryScreen(
                         Row(
                             modifier = Modifier
                                 .heightIn(min = SinceSpace.minTouch)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(SinceSpace.controlRadius))
                                 .background(extraColors.elevated)
                                 .clickable { menu = true }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -443,7 +455,7 @@ fun HistoryScreen(
                                 text = rowMap[owner]?.a?.name ?: "All activities",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurface,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.SemiBold
                             )
                             Spacer(Modifier.width(4.dp))
                             Icon(
@@ -590,7 +602,7 @@ fun Archived(
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TextButton(onClick = { action = "Restore" }) {
-                        Text("Restore", color = colors.onSurface, fontWeight = FontWeight.Medium)
+                        Text("Restore", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
                     }
                     TextButton(onClick = { action = "Delete" }) {
                         Text("Delete permanently", color = colors.error)

@@ -360,4 +360,43 @@ class SinceDomainTest {
             }
         }
     }
+
+    @Test
+    fun testComputeIntervalStats() {
+        assertNull(computeIntervalStats(emptyList(), targetDays = 7, zone = utc))
+        val day1 = ZonedDateTime.of(2026, 3, 1, 9, 0, 0, 0, utc).toInstant().toEpochMilli()
+        val day8 = ZonedDateTime.of(2026, 3, 8, 9, 0, 0, 0, utc).toInstant().toEpochMilli()
+        val day17 = ZonedDateTime.of(2026, 3, 17, 9, 0, 0, 0, utc).toInstant().toEpochMilli()
+        val day23 = ZonedDateTime.of(2026, 3, 23, 9, 0, 0, 0, utc).toInstant().toEpochMilli()
+
+        assertNull(computeIntervalStats(listOf(Entry(owner = "a", at = day1)), targetDays = 7, zone = utc))
+
+        // Unsorted input must produce chronological gaps: [7, 9, 6]
+        val stats = computeIntervalStats(
+            listOf(
+                Entry(owner = "a", at = day17),
+                Entry(owner = "a", at = day1),
+                Entry(owner = "a", at = day23),
+                Entry(owner = "a", at = day8)
+            ),
+            targetDays = targetIntervalDays(1, "weeks"),
+            zone = utc
+        )
+        assertNotNull(stats)
+        assertEquals(listOf(7L, 9L, 6L), stats!!.gapsDays)
+        assertEquals(6L, stats.minDays)
+        assertEquals(9L, stats.maxDays)
+        assertEquals(7, stats.targetDays)
+        assertEquals(7.333, stats.averageDays, 0.01)
+        assertNull(targetIntervalDays(0, "days"))
+        assertEquals(30, targetIntervalDays(1, "months"))
+
+        // Capped to maxGaps most recent intervals
+        val many = (0..15).map { d ->
+            Entry(owner = "a", at = ZonedDateTime.of(2026, 1, 1 + d, 9, 0, 0, 0, utc).toInstant().toEpochMilli())
+        }
+        val capped = computeIntervalStats(many, targetDays = null, zone = utc, maxGaps = 12)
+        assertEquals(12, capped!!.gapsDays.size)
+        assertNull(capped.targetDays)
+    }
 }

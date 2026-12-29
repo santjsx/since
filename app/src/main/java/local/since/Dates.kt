@@ -117,6 +117,53 @@ data class Row(val a: Tracker, val last: Long?, val count: Int) {
     }
 }
 
+/**
+ * Real, derived completion-gap metrics calculated strictly from actual logged entries.
+ * Never fabricates values — returns null when fewer than 2 entries exist.
+ */
+data class IntervalStats(
+    val gapsDays: List<Long>,
+    val averageDays: Double,
+    val minDays: Long,
+    val maxDays: Long,
+    val targetDays: Int?
+)
+
+fun targetIntervalDays(every: Int, unit: String): Int? {
+    if (every <= 0) return null
+    return when (unit) {
+        "weeks" -> every * 7
+        "months" -> every * 30
+        else -> every
+    }
+}
+
+fun computeIntervalStats(
+    entries: List<Entry>,
+    targetDays: Int? = null,
+    zone: ZoneId = ZoneId.systemDefault(),
+    maxGaps: Int = 12
+): IntervalStats? {
+    if (entries.size < 2) return null
+    val ordered = entries.sortedBy { it.at }
+    val allGaps = mutableListOf<Long>()
+    for (i in 1 until ordered.size) {
+        val d1 = ordered[i - 1].at.day(zone)
+        val d2 = ordered[i].at.day(zone)
+        val diff = ChronoUnit.DAYS.between(d1, d2)
+        if (diff >= 0L) allGaps.add(diff)
+    }
+    if (allGaps.isEmpty()) return null
+    val recent = if (allGaps.size > maxGaps) allGaps.takeLast(maxGaps) else allGaps
+    return IntervalStats(
+        gapsDays = recent,
+        averageDays = recent.average(),
+        minDays = recent.minOrNull() ?: 0L,
+        maxDays = recent.maxOrNull() ?: 0L,
+        targetDays = targetDays
+    )
+}
+
 fun quantity(n: Long, unit: String): String = "$n $unit" + if (n == 1L) "" else "s"
 
 fun intervalLabel(every: Int, unit: String): String {

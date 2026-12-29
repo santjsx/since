@@ -128,8 +128,8 @@ fun PickDate(value: String, empty: String, change: (String) -> Unit) {
     Row(
         modifier = Modifier
             .heightIn(min = SinceSpace.minTouch)
-            .clip(RoundedCornerShape(10.dp))
-            .border(SinceSpace.hairline, extraColors.divider, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(SinceSpace.controlRadius))
+            .border(SinceSpace.hairline, extraColors.divider, RoundedCornerShape(SinceSpace.controlRadius))
             .clickable {
                 DatePickerDialog(
                     c,
@@ -163,8 +163,8 @@ fun PickTime(value: String, change: (String) -> Unit) {
     Row(
         modifier = Modifier
             .heightIn(min = SinceSpace.minTouch)
-            .clip(RoundedCornerShape(10.dp))
-            .border(SinceSpace.hairline, extraColors.divider, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(SinceSpace.controlRadius))
+            .border(SinceSpace.hairline, extraColors.divider, RoundedCornerShape(SinceSpace.controlRadius))
             .clickable {
                 TimePickerDialog(
                     c,
@@ -401,15 +401,14 @@ fun ActivityForm(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(extraColors.accentWash)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             Modifier
-                                .size(6.dp)
+                                .width(2.dp)
+                                .height(16.dp)
                                 .clip(CircleShape)
                                 .background(colors.primary)
                         )
@@ -417,7 +416,7 @@ fun ActivityForm(
                             text = previewText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.primary,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
@@ -465,27 +464,18 @@ fun ActivityForm(
         }
 
         duplicate?.let { other ->
-            AlertDialog(
-                onDismissRequest = { duplicate = null },
-                containerColor = if (extraColors.isDark) extraColors.elevated else colors.background,
-                shape = RoundedCornerShape(16.dp),
-                title = { Text("Activity already exists", style = MaterialTheme.typography.titleLarge) },
-                text = { Text(other.name, style = MaterialTheme.typography.bodyMedium, color = muted) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        duplicate = null
-                        submit()
-                    }) {
-                        Text(if (row == null) "Create anyway" else "Save anyway", color = colors.onSurface, fontWeight = FontWeight.SemiBold)
-                    }
+            SinceDialog(
+                title = "Activity already exists",
+                body = "“${other.name}” is already active. Open it or save a separate copy.",
+                action = if (row == null) "Create anyway" else "Save anyway",
+                cancelLabel = "Open existing",
+                cancel = {
+                    duplicate = null
+                    open(other.id)
                 },
-                dismissButton = {
-                    TextButton(onClick = {
-                        duplicate = null
-                        open(other.id)
-                    }) {
-                        Text("Open existing", color = muted)
-                    }
+                accept = {
+                    duplicate = null
+                    submit()
                 }
             )
         }
@@ -644,15 +634,14 @@ fun EntryForm(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(extraColors.accentWash)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             Modifier
-                                .size(6.dp)
+                                .width(2.dp)
+                                .height(16.dp)
                                 .clip(CircleShape)
                                 .background(colors.primary)
                         )
@@ -660,7 +649,7 @@ fun EntryForm(
                             text = "Next due · ${nextDue.pretty()}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.primary,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
