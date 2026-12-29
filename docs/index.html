@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Since — Track when you last did something</title>
+  <meta name="description" content="A quiet, local-first Android activity tracker. See when you last did something. Record it again in one tap." />
+  <meta name="theme-color" content="#F8F8F6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0A0A09" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Crect width='108' height='108' rx='24' fill='%2311221D'/%3E%3Cpath d='M54,28A26,26 0,1 1,28 54' fill='none' stroke='%23F8F8F6' stroke-width='5' stroke-linecap='round'/%3E%3Cline x1='54' y1='54' x2='66.5' y2='41.5' stroke='%23F8F8F6' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='54' cy='54' r='4' fill='%23F8F8F6'/%3E%3Ccircle cx='54' cy='28' r='5' fill='%23FFAD85'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #F8F8F6;
+      --elev: #F0F0EC;
+      --sheet: #F8F8F6;
+      --ink: #171716;
+      --muted: #575753;
+      --div: #E5E5E1;
+      --acc: #195848;
+      --on-acc: #F8F8F6;
+      --err: #A6370A;
+      --toast-bg: #171716;
+      --toast-fg: #F8F8F6;
+      --toast-acc: #9ADBC3;
+      --toast-border: rgba(255, 255, 255, 0.14);
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --shadow: 0 24px 60px -28px rgba(23, 23, 22, 0.22), 0 4px 16px -6px rgba(23, 23, 22, 0.08);
+    }
+    [data-theme="dark"] {
+      --bg: #0A0A09;
+      --elev: #161614;
+      --sheet: #1B1B19;
+      --ink: #F5F5F2;
+      --muted: #B5B5B0;
+      --div: #282825;
+      --acc: #9ADBC3;
+      --on-acc: #0A261E;
+      --err: #FFAD85;
+      --toast-bg: #F5F5F2;
+      --toast-fg: #0A0A09;
+      --toast-acc: #195848;
+      --toast-border: rgba(0, 0, 0, 0.14);
+      --shadow: 0 28px 70px -24px rgba(0, 0, 0, 0.72), 0 0 0 1px #282825;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html {
+      scrollbar-gutter: stable;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      transition: background 220ms var(--ease), color 220ms var(--ease);
+    }
+    body {
+      margin: 0;
+      min-height: 100svh;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.48;
+      overflow-x: clip;
+    }
+    .tnum { font-variant-numeric: tabular-nums; }
+    .code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums slashed-zero;
+      font-size: 13px;
+    }
+    a { color: inherit; }
+    button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+
+    .wrap {
+      width: 100%;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 0;
+      border-bottom: 0.75px solid var(--div);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .quiet-link {
+      font-size: 14px;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 8px 6px;
+      transition: color 180ms var(--ease);
+    }
+    .quiet-link:hover { color: var(--ink); }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      border: 0.75px solid var(--div);
+      background: transparent;
+      color: var(--ink);
+      transition: transform 180ms var(--ease), background 180ms var(--ease);
+    }
+    .icon-btn:hover { background: var(--elev); }
+    .icon-btn:active { transform: scale(0.95); }
+
+    /* Hero */
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 390px);
+      gap: 64px;
+      align-items: center;
+      padding: 64px 0 84px;
+    }
+    .hero-copy { max-width: 490px; }
+    .app-icon-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+    .app-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .app-meta strong { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; }
+    .app-meta span { font-size: 13px; color: var(--muted); }
+    h1 {
+      margin: 0 0 18px;
+      font-size: clamp(36px, 5vw, 52px);
+      line-height: 1.06;
+      letter-spacing: -0.035em;
+      font-weight: 600;
+      text-wrap: balance;
+    }
+    .lead {
+      margin: 0 0 32px;
+      font-size: 17px;
+      line-height: 1.5;
+      color: var(--muted);
+      max-width: 42ch;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 0 22px;
+      border-radius: 12px;
+      background: var(--ink);
+      color: var(--bg);
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      border: none;
+      transition: transform 180ms var(--ease), opacity 180ms var(--ease);
+    }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:active { transform: scale(0.975); }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: 0.75px solid var(--div);
+      background: transparent;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 15px;
+      white-space: nowrap;
+      transition: transform 180ms var(--ease), background 180ms var(--ease);
+    }
+    .btn-secondary:hover { background: var(--elev); }
+    .btn-secondary:active { transform: scale(0.975); }
+    .release-note-line {
+      margin-top: 18px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Interactive phone prototype */
+    .phone {
+      width: 100%;
+      max-width: 390px;
+      height: 700px;
+      margin: 0 auto;
+      border-radius: 34px;
+      background: var(--bg);
+      border: 0.75px solid var(--div);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transition: background 220ms var(--ease), border-color 220ms var(--ease);
+    }
+    .phone-status {
+      padding: 12px 24px 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .phone-screen {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+    .phone-scroll {
+      flex: 1;
+      overflow-y: auto;
+      scrollbar-width: none;
+      padding-bottom: 28px;
+      overscroll-behavior: contain;
+    }
+    .phone-scroll::-webkit-scrollbar { display: none; }
+    .masthead {
+      padding: 12px 20px 10px;
+      border-bottom: 0.75px solid var(--div);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .masthead-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 30px;
+      line-height: 34px;
+      font-weight: 600;
+      letter-spacing: -0.04em;
+      margin: 0;
+    }
+    .masthead-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+    .plus-circle {
+      width: 36px; height: 36px; border-radius: 9999px;
+      background: var(--ink); color: var(--bg);
+      display: inline-flex; align-items: center; justify-content: center;
+      border: none;
+    }
+    .hero-item {
+      padding: 20px;
+      border-bottom: 0.75px solid var(--div);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      cursor: pointer;
+      transition: background 180ms var(--ease);
+    }
+    .hero-item:hover { background: var(--elev); }
+    .eyebrow { font-size: 12px; font-weight: 600; }
+    .hero-name { font-size: 16px; font-weight: 600; letter-spacing: -0.015em; }
+    .hero-num-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .hero-num {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .hero-figure {
+      font-size: 52px;
+      line-height: 1;
+      font-weight: 600;
+      letter-spacing: -0.045em;
+    }
+    .hero-unit { font-size: 18px; color: var(--muted); }
+    .sec-head {
+      padding: 20px 20px 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .row-item {
+      padding: 15px 20px;
+      min-height: 80px;
+      border-bottom: 0.75px solid var(--div);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      transition: background 180ms var(--ease);
+    }
+    .row-item:hover { background: var(--elev); }
+    .row-num { width: 58px; flex-shrink: 0; }
+    .row-fig { font-size: 24px; line-height: 27px; font-weight: 600; letter-spacing: -0.03em; }
+    .row-unit { font-size: 12px; color: var(--muted); }
+    .row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .row-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row-meta { font-size: 13px; color: var(--muted); }
+    .ring-btn {
+      width: 38px; height: 38px; border-radius: 9999px; flex-shrink: 0;
+      border: 1.25px solid var(--acc);
+      color: var(--acc);
+      background: transparent;
+      display: inline-flex; align-items: center; justify-content: center;
+      position: relative;
+      transition: transform 220ms var(--ease), background 220ms var(--ease), color 220ms var(--ease);
+    }
+    .ring-btn::after {
+      content: ""; position: absolute; inset: -1px; border-radius: 9999px;
+      border: 1.5px solid currentColor; opacity: 0; transform: scale(1);
+      transition: transform 320ms var(--ease), opacity 300ms var(--ease);
+      pointer-events: none;
+    }
+    .ring-btn.overdue { border-color: var(--err); color: var(--err); }
+    .ring-btn.pulse { transform: scale(0.9); background: var(--acc); color: var(--on-acc); }
+    .ring-btn.overdue.pulse { background: var(--err); color: var(--bg); }
+    .ring-btn.pulse::after { transform: scale(1.42); opacity: 0.24; }
+    .phone-nav {
+      height: 64px;
+      border-top: 0.75px solid var(--div);
+      background: var(--bg);
+      display: flex;
+      flex-shrink: 0;
+    }
+    .nav-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      transition: color 200ms var(--ease);
+    }
+    .nav-btn.active { color: var(--ink); }
+    .nav-dot { width: 4px; height: 4px; border-radius: 9999px; background: transparent; margin-top: 1px; }
+    .nav-btn.active .nav-dot { background: var(--ink); }
+    .toast {
+      position: absolute;
+      left: 14px; right: 14px; bottom: 72px;
+      border-radius: 16px;
+      background: var(--toast-bg);
+      color: var(--toast-fg);
+      border: 0.75px solid var(--toast-border);
+      overflow: hidden;
+      z-index: 20;
+      box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.45);
+      transition: transform 280ms var(--ease), opacity 220ms var(--ease);
+    }
+    .toast.hidden { opacity: 0; transform: translateY(16px); pointer-events: none; }
+    .toast-row {
+      min-height: 50px;
+      padding: 8px 10px 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13.5px;
+    }
+    .toast-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--toast-acc); flex-shrink: 0; }
+    .toast-msg { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .toast-act {
+      border: none;
+      border-radius: 10px;
+      padding: 8px 12px;
+      background: rgba(154, 219, 195, 0.16);
+      color: var(--toast-acc);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .toast-track { height: 2px; background: rgba(255, 255, 255, 0.14); }
+    .toast-bar { height: 100%; width: 100%; background: var(--toast-acc); transform-origin: left center; }
+
+    /* SinceDialog preview inside phone */
+    .dialog-backdrop {
+      position: absolute; inset: 0; z-index: 30;
+      background: rgba(0, 0, 0, 0.42);
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+      opacity: 0; pointer-events: none;
+      transition: opacity 220ms var(--ease);
+    }
+    .dialog-backdrop.open { opacity: 1; pointer-events: auto; }
+    .dialog-card {
+      width: 100%;
+      border-radius: 22px;
+      background: var(--sheet);
+      border: 0.75px solid var(--div);
+      overflow: hidden;
+      transform: scale(0.96);
+      transition: transform 240ms var(--ease);
+    }
+    .dialog-backdrop.open .dialog-card { transform: scale(1); }
+    .dialog-body { padding: 22px; }
+    .dialog-body h3 { margin: 0 0 8px; font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+    .dialog-body p { margin: 0; font-size: 14px; color: var(--muted); }
+    .dialog-footer {
+      height: 54px;
+      border-top: 0.75px solid var(--div);
+      display: flex;
+    }
+    .dialog-footer button {
+      flex: 1; border: none; background: transparent;
+      font-size: 15px;
+    }
+    .dialog-sep { width: 0.75px; background: var(--div); }
+
+    /* Editorial details sections */
+    .section {
+      padding: 56px 0;
+      border-top: 0.75px solid var(--div);
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 40px;
+    }
+    .col h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .col p {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.56;
+      color: var(--muted);
+    }
+    .changelog-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .changelog-head h2 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+    }
+    .notes-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      border-top: 0.75px solid var(--div);
+    }
+    .notes-list li {
+      padding: 16px 0;
+      border-bottom: 0.75px solid var(--div);
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      gap: 24px;
+      font-size: 15px;
+    }
+    .notes-list strong { font-weight: 600; color: var(--ink); }
+    .notes-list span { color: var(--muted); }
+    footer {
+      padding: 32px 0 48px;
+      border-top: 0.75px solid var(--div);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .footer-links { display: flex; gap: 20px; }
+    .footer-links a { text-decoration: none; }
+    .footer-links a:hover { color: var(--ink); }
+
+    @media (max-width: 880px) {
+      .hero { grid-template-columns: 1fr; gap: 48px; padding: 40px 0 56px; }
+      .hero-copy { max-width: none; }
+      .grid-3 { grid-template-columns: 1fr; gap: 28px; }
+      .notes-list li { grid-template-columns: 1fr; gap: 4px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <a class="brand" href="./">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12,3.8A8.2,8.2 0,1 1,3.8 12" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
+          <line x1="12" y1="12" x2="16.3" y2="7.7" stroke="var(--acc)" stroke-width="1.65" stroke-linecap="round"/>
+          <circle cx="12" cy="12" r="1.4" fill="currentColor"/>
+          <circle cx="12" cy="3.8" r="1.8" fill="var(--err)"/>
+        </svg>
+        Since
+      </a>
+      <div class="topbar-right">
+        <a class="quiet-link" href="https://github.com/santjsx/since/releases/latest">Releases</a>
+        <a class="quiet-link" href="https://github.com/santjsx/since">GitHub</a>
+        <button id="themeBtn" class="icon-btn" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">
+          <svg id="themeIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="app-icon-row">
+            <svg width="52" height="52" viewBox="0 0 108 108" style="border-radius:14px;flex-shrink:0;" aria-hidden="true">
+              <rect width="108" height="108" fill="#11221D"/>
+              <path d="M54,28A26,26 0,1 1,28 54" fill="none" stroke="#F8F8F6" stroke-width="4.4" stroke-linecap="round"/>
+              <path d="M74.5,54L79.5,54M54,74.5L54,79.5M28.5,54L33.5,54" fill="none" stroke="#9ADBC3" stroke-width="2.6" stroke-linecap="round"/>
+              <line x1="54" y1="54" x2="66.5" y2="41.5" stroke="#F8F8F6" stroke-width="4.4" stroke-linecap="round"/>
+              <circle cx="54" cy="54" r="3.6" fill="#F8F8F6"/>
+              <circle cx="54" cy="28" r="4.4" fill="#FFAD85"/>
+            </svg>
+            <div class="app-meta">
+              <strong>Since for Android</strong>
+              <span class="code">v1.0.4 (7) · Android 8.0+</span>
+            </div>
+          </div>
+
+          <h1>See when you last did something.</h1>
+          <p class="lead">
+            Record it again in one tap. Quiet Swiss typography, real elapsed intervals, and private on-device history with zero ads or accounts.
+          </p>
+
+          <div class="actions">
+            <a class="btn-primary" href="https://github.com/santjsx/since/releases/latest">
+              Download APK · v1.0.4
+            </a>
+            <a class="btn-secondary" href="https://github.com/santjsx/since">
+              View source
+            </a>
+          </div>
+          <div class="release-note-line tnum">
+            Interactive preview on the right — tap any row to open its real-gap rhythm view, or tap a check ring to log and undo.
+          </div>
+        </div>
+
+        <div class="phone" aria-label="Interactive preview of the Since Android app">
+          <div class="phone-status tnum"><span>9:41</span><span>Since</span></div>
+          <div id="screen" class="phone-screen"></div>
+
+          <div id="dialogBackdrop" class="dialog-backdrop" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+            <div class="dialog-card">
+              <div class="dialog-body">
+                <h3 id="dlgTitle">Activity already exists</h3>
+                <p>“Change bedsheets” is already active. Open it or save a separate copy.</p>
+              </div>
+              <div class="dialog-footer">
+                <button id="dlgCancel" type="button" style="color:var(--muted)">Open existing</button>
+                <div class="dialog-sep"></div>
+                <button id="dlgAccept" type="button" style="font-weight:600">Create anyway</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="toast" class="toast hidden" role="status" aria-live="polite">
+            <div class="toast-row">
+              <span class="toast-dot"></span>
+              <span id="toastMsg" class="toast-msg"></span>
+              <button id="toastAct" class="toast-act" type="button">Undo</button>
+            </div>
+            <div class="toast-track"><div id="toastBar" class="toast-bar"></div></div>
+          </div>
+
+          <nav id="phoneNav" class="phone-nav" aria-label="Preview navigation">
+            <button data-tab="0" class="nav-btn active" type="button">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.8 11.2L12 4.2l8.2 7"/><path d="M6.2 9.8v9.4h11.6V9.8"/><circle cx="12" cy="14.5" r="1.4" fill="currentColor" stroke="none" class="glyph-dot"/></svg>
+              <span>Home</span><span class="nav-dot"></span>
+            </button>
+            <button data-tab="1" class="nav-btn" type="button">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2A7.8 7.8 0 1 1 4.2 12"/><path d="M12 7.6v4.6l3.2 2"/></svg>
+              <span>History</span><span class="nav-dot"></span>
+            </button>
+            <button data-tab="2" class="nav-btn" type="button">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><line x1="4" y1="7.2" x2="7.2" y2="7.2"/><line x1="11.2" y1="7.2" x2="20" y2="7.2"/><circle cx="9.2" cy="7.2" r="2"/><line x1="4" y1="12" x2="13.2" y2="12"/><line x1="17.2" y1="12" x2="20" y2="12"/><circle cx="15.2" cy="12" r="2"/><line x1="4" y1="16.8" x2="8.6" y2="16.8"/><line x1="12.6" y1="16.8" x2="20" y2="16.8"/><circle cx="10.6" cy="16.8" r="2"/></svg>
+              <span>Settings</span><span class="nav-dot"></span>
+            </button>
+          </nav>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="grid-3">
+          <div class="col">
+            <h2>Built for real time</h2>
+            <p>
+              Handles daylight saving gaps and overlaps, midnight boundaries, month-end clamping, leap years, clock rollbacks, and original entry time zones without inventing dates.
+            </p>
+          </div>
+          <div class="col">
+            <h2>Private by architecture</h2>
+            <p>
+              Activities and completion history live strictly in on-device SQLite storage with readable JSON export/restore and no ads, accounts, or analytics. Network access is used solely for optional GitHub Releases update checks.
+            </p>
+          </div>
+          <div class="col">
+            <h2>Designed to stay calm</h2>
+            <p>
+              Two font weights, tabular figures, warm stone and matte obsidian palettes, a single Swiss Poster Hero focal point, Vernier cadence rules, and zero-layout-shift transitions that honor reduced motion.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="changelog-head">
+          <h2>What’s in v1.0.4</h2>
+          <a class="quiet-link code" href="https://github.com/santjsx/since/releases/tag/v1.0.4">v1.0.4 · Release notes</a>
+        </div>
+        <ul class="notes-list">
+          <li><strong>Interval rhythm strip</strong><span>Detail screens now plot up to 12 real recorded gaps against a dashed target cadence rule whenever two or more entries exist.</span></li>
+          <li><strong>Unified dialogs</strong><span>Replaced remaining stock Material 3 dialogs with concentric hairline SinceDialog chrome and subtle GPU scale-and-fade arrival.</span></li>
+          <li><strong>Hardened validation</strong><span>Strict typed JSON backup validation rejecting null-literal coercions, float/string mismatches, negative timestamps, and oversized fields.</span></li>
+          <li><strong>OTA &amp; alert safety</strong><span>Path-traversal and URL allowlist hardening, monotonic download operation guards, safe alert cancellation ordering, and Undo debounce restoration.</span></li>
+          <li><strong>Verified baseline</strong><span>31/31 JVM unit tests passing, 0 Android Lint errors, R8 minified release APK, and unified 2-weight typography.</span></li>
+        </ul>
+      </section>
+    </main>
+
+    <footer>
+      <span class="code">Since v1.0.4 (7) · local.since</span>
+      <div class="footer-links">
+        <a href="https://github.com/santjsx/since">Source</a>
+        <a href="https://github.com/santjsx/since/releases">Releases</a>
+        <a href="https://github.com/santjsx/since/issues">Issues</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      let dark = prefersDark;
+      function applyTheme() {
+        root.setAttribute('data-theme', dark ? 'dark' : 'light');
+        document.getElementById('themeIcon').innerHTML = dark
+          ? '<circle cx="12" cy="12" r="4.5"/><line x1="12" y1="2.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.5" y2="12"/><line x1="5.3" y1="5.3" x2="7.1" y2="7.1"/><line x1="16.9" y1="16.9" x2="18.7" y2="18.7"/><line x1="18.7" y1="5.3" x2="16.9" y2="7.1"/><line x1="7.1" y1="16.9" x2="5.3" y2="18.7"/>'
+          : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+      }
+      applyTheme();
+      document.getElementById('themeBtn').addEventListener('click', () => { dark = !dark; applyTheme(); });
+
+      const DAY = 86400000;
+      const NOW = Date.now();
+      const dayStart = ms => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
+      const fmtDate = ms => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+      const items = [
+        { id: '1', name: 'Change bedsheets', every: 7, archived: false, logs: [NOW - 9 * DAY, NOW - 16 * DAY, NOW - 25 * DAY, NOW - 32 * DAY, NOW - 39 * DAY, NOW - 49 * DAY] },
+        { id: '2', name: 'Water balcony plants', every: 3, archived: false, logs: [NOW - 3 * DAY, NOW - 6 * DAY, NOW - 9 * DAY, NOW - 13 * DAY, NOW - 16 * DAY] },
+        { id: '3', name: 'Bike service', every: 30, archived: false, logs: [NOW - 18 * DAY, NOW - 47 * DAY, NOW - 81 * DAY] },
+        { id: '4', name: 'Clean AC filter', every: 14, archived: false, logs: [NOW - 7 * DAY, NOW - 21 * DAY] },
+        { id: '5', name: 'Haircut', every: 0, archived: false, logs: [NOW - 12 * DAY, NOW - 34 * DAY, NOW - 58 * DAY] },
+        { id: '6', name: 'Winter jacket clean', every: 0, archived: true, logs: [NOW - 45 * DAY] }
+      ];
+      let state = { tab: 0, detailId: null, toggleOn: true, toastTimer: null };
+      const activeItems = () => items.filter(i => !i.archived);
+      const lastOf = i => i.logs.length ? Math.max(...i.logs) : null;
+      const dueOf = i => i.every && lastOf(i) ? dayStart(lastOf(i)) + i.every * DAY : null;
+      const groupOf = i => { const d = dueOf(i), t = dayStart(Date.now()); return d !== null ? (d < t ? 0 : d === t ? 1 : 2) : (lastOf(i) ? 3 : 4); };
+      const statusOf = i => { const d = dueOf(i); if (!d) return ''; const n = Math.round((d - dayStart(Date.now())) / DAY); return n < 0 ? `Overdue by ${-n} ${-n === 1 ? 'day' : 'days'}` : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `Due ${fmtDate(d)}`; };
+      const partsOf = i => {
+        const l = lastOf(i);
+        if (!l) return { h: '—', u: 'No log', long: '' };
+        const diff = Date.now() - l;
+        const days = Math.round((dayStart(Date.now()) - dayStart(l)) / DAY);
+        if (diff < 60000) return { h: 'NOW', u: 'Just', long: 'just now' };
+        if (days === 1) return { h: '1', u: 'Yday', long: 'yesterday' };
+        return { h: String(days), u: 'Days', long: 'days ago' };
+      };
+      function computeGaps(item) {
+        if (item.logs.length < 2) return null;
+        const asc = [...item.logs].sort((a, b) => a - b);
+        const gaps = [];
+        for (let i = 1; i < asc.length; i++) gaps.push(Math.round((dayStart(asc[i]) - dayStart(asc[i - 1])) / DAY));
+        const avg = gaps.reduce((s, v) => s + v, 0) / gaps.length;
+        return { gaps, avg, min: Math.min(...gaps), max: Math.max(...gaps), target: item.every > 0 ? item.every : null };
+      }
+      function rhythmSvg(st) {
+        const maxVal = Math.max(st.max, st.target || 0, 1), h = 44, baseY = h - 2, usable = h - 8;
+        let targetLine = '';
+        if (st.target) {
+          const y = baseY - (st.target / maxVal) * usable;
+          targetLine = `<line x1="0" y1="${y.toFixed(1)}" x2="100%" y2="${y.toFixed(1)}" stroke="var(--muted)" stroke-opacity=".75" stroke-width="1" stroke-dasharray="4 4"/>`;
+        }
+        const slot = 100 / st.gaps.length;
+        const bars = st.gaps.map((g, idx) => {
+          const x = (slot * idx + slot / 2).toFixed(2);
+          const bh = Math.max(g > 0 ? 4 : 2, (g / maxVal) * usable);
+          const col = st.target == null ? 'var(--ink)' : (g > st.target ? 'var(--err)' : 'var(--acc)');
+          return `<line x1="${x}%" y1="${baseY}" x2="${x}%" y2="${(baseY - bh).toFixed(1)}" stroke="${col}" stroke-width="8" stroke-linecap="round"/>`;
+        }).join('');
+        return `<svg width="100%" height="${h}" style="display:block;"><line x1="0" y1="${baseY}" x2="100%" y2="${baseY}" stroke="var(--div)" stroke-width="1"/>${targetLine}${bars}</svg>`;
+      }
+      function vernier(l, d, compact) {
+        const span = Math.max(DAY, d - dayStart(l)), prog = Math.min(1, Math.max(0, (dayStart(Date.now()) - dayStart(l)) / span));
+        const over = dayStart(Date.now()) > d, fill = over ? 'var(--err)' : 'var(--acc)', h = compact ? 10 : 18, cy = h / 2, steps = compact ? 4 : Math.min(12, Math.max(4, Math.round(span / DAY)));
+        let t = '';
+        for (let i = 0; i <= steps; i++) {
+          const p = i / steps, major = i === 0 || i === steps || (!compact && steps % 2 === 0 && i === steps / 2), hf = compact ? (major ? 3.4 : 2) : (major ? 5 : 2.5);
+          t += `<line x1="${p * 100}%" y1="${cy - hf}" x2="${p * 100}%" y2="${cy + hf}" stroke="${i === steps && over ? 'var(--err)' : p <= prog ? fill : 'var(--div)'}" stroke-width="${major ? 1.25 : 0.9}"/>`;
+        }
+        const x = `${(prog * 100).toFixed(1)}%`;
+        return `<svg width="100%" height="${h}" style="display:block;overflow:visible;"><line x1="0" y1="${cy}" x2="100%" y2="${cy}" stroke="var(--div)" stroke-width="1"/>${t}<line x1="0" y1="${cy}" x2="${x}" y2="${cy}" stroke="${fill}" stroke-width="${compact ? 1.75 : 2}" stroke-linecap="round"/><circle cx="${x}" cy="${cy}" r="${compact ? 3.6 : 4.8}" fill="var(--bg)"/><circle cx="${x}" cy="${cy}" r="${compact ? 2.5 : 3.5}" fill="${fill}"/></svg>`;
+      }
+      function showToast(msg, action, fn) {
+        const el = document.getElementById('toast'), bar = document.getElementById('toastBar');
+        document.getElementById('toastMsg').textContent = msg;
+        const btn = document.getElementById('toastAct');
+        btn.textContent = action || ''; btn.style.display = action ? 'inline-block' : 'none';
+        btn.onclick = () => { el.classList.add('hidden'); clearTimeout(state.toastTimer); if (fn) fn(); };
+        bar.style.transition = 'none'; bar.style.transform = 'scaleX(1)';
+        el.classList.remove('hidden');
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          bar.style.transition = 'transform 6000ms linear';
+          bar.style.transform = 'scaleX(0)';
+        }));
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => el.classList.add('hidden'), 6000);
+      }
+      const checkSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 13l5.2 5.2L20 6.8"/></svg>';
+      const markSvg = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none"><path d="M12,3.8A8.2,8.2 0,1 1,3.8 12" stroke="var(--ink)" stroke-width="1.65" stroke-linecap="round"/><line x1="12" y1="12" x2="16.3" y2="7.7" stroke="var(--acc)" stroke-width="1.65" stroke-linecap="round"/><circle cx="12" cy="12" r="1.4" fill="var(--ink)"/><circle cx="12" cy="3.8" r="1.8" fill="var(--err)"/></svg>';
+
+      const dialog = document.getElementById('dialogBackdrop');
+      document.getElementById('dlgCancel').onclick = () => dialog.classList.remove('open');
+      document.getElementById('dlgAccept').onclick = () => dialog.classList.remove('open');
+
+      function render() {
+        const screen = document.getElementById('screen');
+        const nav = document.getElementById('phoneNav');
+        nav.style.display = state.detailId ? 'none' : 'flex';
+        nav.querySelectorAll('.nav-btn').forEach(b => {
+          const active = Number(b.dataset.tab) === state.tab;
+          b.classList.toggle('active', active);
+          const gd = b.querySelector('.glyph-dot');
+          if (gd) gd.style.opacity = active ? 1 : 0;
+        });
+
+        if (state.detailId) {
+          const item = items.find(x => x.id === state.detailId);
+          const l = lastOf(item), d = dueOf(item), g = groupOf(item), ov = g === 0, p = partsOf(item), st = computeGaps(item);
+          const avgStr = st ? (Number.isInteger(st.avg) ? `${st.avg} days` : `${st.avg.toFixed(1)} days`) : '';
+          screen.innerHTML = `
+            <div class="masthead" style="padding:8px 8px;">
+              <button id="backBtn" type="button" style="width:44px;height:44px;border:none;background:transparent;display:inline-flex;align-items:center;justify-content:center;" aria-label="Back">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>
+              </button>
+              <strong style="flex:1;font-size:17px;font-weight:600;">Activity</strong>
+            </div>
+            <div class="phone-scroll">
+              <div style="padding:22px 20px 0;">
+                <div style="font-size:17px;font-weight:600;color:var(--muted);">${item.name}</div>
+                <div class="tnum" style="font-size:36px;line-height:40px;font-weight:600;letter-spacing:-1.3px;margin-top:4px;color:${ov ? 'var(--err)' : 'var(--ink)'};">${p.h === 'NOW' ? 'Just now' : p.h === '1' ? 'Yesterday' : `${p.h} days ago`}</div>
+                <div class="tnum" style="font-size:13.5px;color:var(--muted);margin-top:4px;">Last logged ${fmtDate(l)}</div>
+              </div>
+              ${l && d && item.every ? `<div style="padding:22px 20px 0;">${vernier(l, d, false)}<div class="tnum" style="display:flex;justify-content:space-between;font-size:12.5px;margin-top:8px;color:var(--muted);"><span>${fmtDate(l)}</span><span style="color:${ov ? 'var(--err)' : 'var(--muted)'}">${fmtDate(d)}</span></div></div>` : ''}
+              <div style="padding:22px 20px 0;display:flex;gap:10px;">
+                <button data-log="${item.id}" class="log-btn" type="button" style="flex:1.2;height:50px;border-radius:12px;border:none;background:var(--ink);color:var(--bg);font-size:15px;font-weight:600;">Log now</button>
+                <button type="button" style="flex:1;height:50px;border-radius:12px;border:0.75px solid var(--div);background:transparent;font-size:15px;">Log earlier</button>
+              </div>
+              ${st ? `
+                <div style="margin:24px 20px 0;padding-top:20px;border-top:0.75px solid var(--div);">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:10px;">
+                    <div><div style="font-size:12px;font-weight:600;color:var(--muted);">Actual cadence</div><div class="tnum" style="font-size:18px;font-weight:600;">${avgStr}</div></div>
+                    <div style="text-align:right;"><div style="font-size:12px;font-weight:600;color:var(--muted);">${st.target ? `Target ${st.target} days` : 'Range'}</div><div class="tnum" style="font-size:13.5px;">${st.min}–${st.max} days</div></div>
+                  </div>
+                  ${rhythmSvg(st)}
+                  <div class="tnum" style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:8px;"><span>Older</span><span>${st.gaps.length} recorded gaps</span><span>Latest</span></div>
+                </div>` : ''}
+              <div style="margin:22px 20px 0;padding-top:14px;border-top:0.75px solid var(--div);">
+                <div style="font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px;">Recent entries · ${item.logs.length}</div>
+                ${[...item.logs].sort((a, b) => b - a).slice(0, 5).map((ts, idx, arr) => `
+                  <div style="padding:11px 0;display:flex;align-items:center;gap:12px;${idx < arr.length - 1 ? 'border-bottom:0.75px solid var(--div);' : ''}">
+                    <span style="width:7px;height:7px;border-radius:9999px;flex-shrink:0;${idx === 0 ? 'background:var(--acc);' : 'border:1.4px solid var(--div);background:var(--bg);'}"></span>
+                    <span class="tnum" style="font-size:14px;font-weight:${idx === 0 ? 600 : 400};">${fmtDate(ts)}</span>
+                  </div>`).join('')}
+              </div>
+            </div>`;
+          document.getElementById('backBtn').onclick = () => { state.detailId = null; render(); };
+          bindLogs();
+          return;
+        }
+
+        if (state.tab === 2) {
+          screen.innerHTML = `
+            <div class="masthead"><div><h2 class="masthead-title">Settings</h2><div class="masthead-sub">Stored on this device</div></div></div>
+            <div class="phone-scroll" style="padding:18px 20px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:0.75px solid var(--div);">
+                <div><div style="font-size:15px;font-weight:600;">Hide activity names</div><div style="font-size:12.5px;color:var(--muted);">48 dp touch target · private lock screen</div></div>
+                <button id="tBtn" type="button" aria-label="Toggle privacy mode" style="width:44px;height:26px;border-radius:9999px;position:relative;border:1px solid ${state.toggleOn ? 'var(--ink)' : 'var(--div)'};background:${state.toggleOn ? 'var(--ink)' : 'var(--bg)'};transition:background 200ms var(--ease);">
+                  <span style="width:18px;height:18px;border-radius:9999px;position:absolute;top:3px;left:3px;background:${state.toggleOn ? 'var(--bg)' : 'var(--muted)'};transform:translateX(${state.toggleOn ? 18 : 0}px);transition:transform 220ms var(--ease);"></span>
+                </button>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:0.75px solid var(--div);">
+                <div><div style="font-size:15px;">Unified SinceDialog</div><div style="font-size:12.5px;color:var(--muted);">Zero stock Material AlertDialogs</div></div>
+                <button id="openDlg" type="button" style="padding:8px 14px;border-radius:12px;border:0.75px solid var(--div);background:transparent;font-size:13px;font-weight:600;">Preview</button>
+              </div>
+              <div style="padding:16px 0;display:flex;align-items:center;gap:10px;">
+                <span style="width:2px;height:16px;border-radius:9999px;background:var(--acc);"></span>
+                <span class="tnum" style="font-size:14px;font-weight:600;color:var(--acc);">Next due · 4 Jan 2027</span>
+              </div>
+              <div style="font-size:13px;color:var(--muted);">Inline accent rule used in Add/Edit forms instead of wash boxes or dots.</div>
+            </div>`;
+          document.getElementById('tBtn').onclick = () => { state.toggleOn = !state.toggleOn; render(); };
+          document.getElementById('openDlg').onclick = () => dialog.classList.add('open');
+          return;
+        }
+
+        if (state.tab === 1) {
+          const all = items.flatMap(i => i.logs.map(ts => ({ name: i.name, archived: i.archived, ts }))).sort((a, b) => b.ts - a.ts);
+          screen.innerHTML = `
+            <div class="masthead">
+              <h2 class="masthead-title">History</h2>
+              <span class="tnum" style="font-size:13.5px;color:var(--muted);">${all.length} entries</span>
+            </div>
+            <div class="phone-scroll" style="padding:0 20px 28px;">
+              ${all.map((e, idx) => `
+                <div style="padding:13px 0;display:flex;align-items:center;gap:12px;border-bottom:0.75px solid var(--div);">
+                  <span style="width:7px;height:7px;border-radius:9999px;flex-shrink:0;${idx === 0 ? 'background:var(--acc);' : 'border:1.4px solid var(--div);background:var(--bg);'}"></span>
+                  <span style="flex:1;min-width:0;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:${idx === 0 ? 600 : 400};">${e.name}${e.archived ? ' · Archived' : ''}</span>
+                  <span class="tnum" style="font-size:12.5px;color:var(--muted);flex-shrink:0;">${fmtDate(e.ts)}</span>
+                </div>`).join('')}
+            </div>`;
+          return;
+        }
+
+        const groups = {};
+        activeItems().forEach(i => (groups[groupOf(i)] ||= []).push(i));
+        const hero = [0, 1, 2, 3].map(g => groups[g]?.[0]).find(Boolean);
+        const hg = hero ? groupOf(hero) : -1;
+        const idxGroups = {};
+        Object.entries(groups).forEach(([g, list]) => {
+          const rem = hero ? list.filter(x => x.id !== hero.id) : list;
+          if (rem.length) idxGroups[g] = rem;
+        });
+
+        let html = `
+          <div class="masthead">
+            <div>
+              <h2 class="masthead-title">${markSvg}Since</h2>
+              <div class="masthead-sub">${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+            </div>
+            <span class="plus-circle" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="12" y1="5.2" x2="12" y2="18.8"/><line x1="5.2" y1="12" x2="18.8" y2="12"/></svg>
+            </span>
+          </div>
+          <div class="phone-scroll">`;
+        if (hero) {
+          const hp = partsOf(hero), l = lastOf(hero), d = dueOf(hero);
+          const col = hg === 0 ? 'var(--err)' : hg === 1 ? 'var(--acc)' : 'var(--ink)';
+          html += `
+            <div class="hero-item" data-open="${hero.id}">
+              <div>
+                <div class="eyebrow" style="color:${col};">${['Most overdue', 'Due today', 'Next up', 'Last logged'][hg]}</div>
+                <div class="hero-name">${hero.name}</div>
+              </div>
+              <div class="hero-num-row">
+                <div class="hero-num tnum">
+                  <span class="hero-figure" style="color:${col};">${hp.h}</span>
+                  <span class="hero-unit">${hp.long}</span>
+                </div>
+                <button class="ring-btn log-btn ${hg === 0 ? 'overdue' : ''}" data-log="${hero.id}" type="button" aria-label="Log ${hero.name}">${checkSvg}</button>
+              </div>
+              ${l && d ? `<div>${vernier(l, d, false)}<div class="tnum" style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-top:7px;"><span>${fmtDate(l)}</span><span style="color:${hg === 0 ? 'var(--err)' : 'var(--muted)'}">${fmtDate(d)}</span></div></div>` : ''}
+              ${hero.every ? `<div class="row-meta tnum" style="color:${hg === 0 ? 'var(--err)' : 'var(--muted)'};">${statusOf(hero)}</div>` : ''}
+            </div>`;
+        }
+        const names = ['Overdue', 'Today', 'Upcoming', 'Tracking', 'No entries'];
+        Object.keys(idxGroups).map(Number).sort((a, b) => a - b).forEach(g => {
+          html += `<div class="sec-head" style="color:${g === 0 ? 'var(--err)' : g === 1 ? 'var(--acc)' : 'var(--muted)'};">${names[g]} · ${idxGroups[g].length}</div>`;
+          idxGroups[g].forEach(item => {
+            const p = partsOf(item), l = lastOf(item), d = dueOf(item), ov = g === 0;
+            html += `
+              <div class="row-item" data-open="${item.id}">
+                <div class="row-num tnum">
+                  <div class="row-fig" style="color:${ov ? 'var(--err)' : 'var(--ink)'};">${p.h}</div>
+                  <div class="row-unit" style="color:${ov ? 'var(--err)' : 'var(--muted)'};">${p.u}</div>
+                </div>
+                <div class="row-body">
+                  <div class="row-title">${item.name}</div>
+                  ${l && d && item.every ? vernier(l, d, true) : ''}
+                  ${item.every ? `<div class="row-meta tnum" style="color:${ov ? 'var(--err)' : g === 1 ? 'var(--acc)' : 'var(--muted)'};">${statusOf(item)}</div>` : ''}
+                </div>
+                <button class="ring-btn log-btn ${ov ? 'overdue' : ''}" data-log="${item.id}" type="button" aria-label="Log ${item.name}">${checkSvg}</button>
+              </div>`;
+          });
+        });
+        screen.innerHTML = html + '</div>';
+        screen.querySelectorAll('[data-open]').forEach(el => {
+          el.addEventListener('click', e => {
+            if (e.target.closest('.log-btn')) return;
+            state.detailId = el.dataset.open;
+            render();
+          });
+        });
+        bindLogs();
+      }
+
+      function bindLogs() {
+        document.querySelectorAll('.log-btn').forEach(b => {
+          b.addEventListener('click', e => {
+            e.stopPropagation();
+            const item = items.find(x => x.id === b.dataset.log);
+            if (!item) return;
+            b.classList.add('pulse');
+            const ts = Date.now();
+            setTimeout(() => {
+              item.logs.push(ts);
+              render();
+              showToast(`${item.name} logged`, 'Undo', () => {
+                item.logs = item.logs.filter(t => t !== ts);
+                render();
+                showToast('Log undone');
+              });
+            }, 220);
+          });
+        });
+      }
+
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          state.detailId = null;
+          state.tab = Number(b.dataset.tab);
+          render();
+        });
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>
